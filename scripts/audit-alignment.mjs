@@ -1,3 +1,19 @@
+// GitGud, a fast client for GitHub issues and pull requests.
+// Copyright (C) 2026  Lightning11wins
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 // Finds icons and avatars that sit off-center from the text beside them, signed in with the gh CLI token.
 // Usage: node scripts/audit-alignment.mjs [--pages /a,/b/c] [--dark] [--tolerance 1] [--all]
 // Starts its own Vite dev server unless BASE is set. Writes to GitHub are blocked.

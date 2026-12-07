@@ -8,3 +8,4 @@ Read `docs/ARCHITECTURE.md` before changing code, and `docs/DEVELOPMENT.md` befo
 - Commands that reach GitHub need network access to `api.github.com`, `github.com`, and `avatars.githubusercontent.com`.
 - The product name is "GitGud" in anything users see; `gitgud` is for identifiers.
 - Write docs, comments, and UI text without em dashes.
+- Start new source files with the GPL notice the others use, copied from any existing file.

@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# GitGud, a fast client for GitHub issues and pull requests.
+# Copyright (C) 2026  Lightning11wins
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # Seeds issues, PRs, comments, and reviews into the sandbox repo for manual testing.
 # The repo comes from GITGUD_SANDBOX (owner/name), in the environment or the repo's .env.
 # Expects branches big-refactor, small-fix, draft-work to exist.
