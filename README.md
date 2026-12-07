@@ -79,6 +79,6 @@ See `docs/DEVELOPMENT.md` for tests and tooling, and `docs/ARCHITECTURE.md` for 
 
 ## License
 
-Copyright (C) 2026 Lightning11wins. Licensed under GPL-3.0-or-later. See `LICENSE`.
+Copyright (C) 2026 LightSys Technology Services, Inc. (<https://www.lightsys.org/>). Licensed under GPL-3.0-or-later. See `LICENSE`.
 
 GitGud is an independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.
