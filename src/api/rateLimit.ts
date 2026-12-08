@@ -136,18 +136,20 @@ auth.subscribe(() => {
   if (had) clearRateLimits();
 });
 
+/** A header's number, or undefined when it is missing or not a number. */
+function headerNumber(headers: Headers, name: string): number | undefined {
+  const value = headers.get(name)?.trim();
+  return value && Number.isFinite(Number(value)) ? Number(value) : undefined;
+}
+
 export function recordRateLimit(headers: Headers) {
   const resource = headers.get("x-ratelimit-resource");
-  const remaining = headers.get("x-ratelimit-remaining");
-  if (!resource || remaining === null) return;
   if (resource !== "core" && resource !== "graphql" && resource !== "search") return;
-  mergeRateLimits({
-    [resource]: {
-      remaining: Number(remaining),
-      limit: Number(headers.get("x-ratelimit-limit")),
-      reset: Number(headers.get("x-ratelimit-reset")),
-    },
-  });
+  const remaining = headerNumber(headers, "x-ratelimit-remaining");
+  const limit = headerNumber(headers, "x-ratelimit-limit");
+  const reset = headerNumber(headers, "x-ratelimit-reset");
+  if (remaining === undefined || limit === undefined || reset === undefined) return;
+  mergeRateLimits({ [resource]: { remaining, limit, reset } });
 }
 
 /** Speculative and background requests stop while less than this share of a rate limit is left. */

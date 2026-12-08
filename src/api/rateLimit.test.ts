@@ -79,6 +79,15 @@ describe("recordRateLimit", () => {
     recordRateLimit(headers(4002));
     expect(rateLimits.get().graphql).toEqual({ remaining: 4000, limit: 5000, reset });
   });
+
+  it("ignores empty and non-numeric headers", () => {
+    const headers = (remaining: string, limit = "5000") =>
+      new Headers({ "x-ratelimit-resource": "core", "x-ratelimit-remaining": remaining, "x-ratelimit-limit": limit, "x-ratelimit-reset": String(reset) });
+    recordRateLimit(headers(""));
+    recordRateLimit(headers("many"));
+    recordRateLimit(headers("10", ""));
+    expect(rateLimits.get().core).toBeUndefined();
+  });
 });
 
 describe("account changes", () => {
