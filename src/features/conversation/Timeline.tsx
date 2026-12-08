@@ -27,12 +27,11 @@ import { useHotkey } from "@/lib/hotkeys";
 import { CommentCard } from "./CommentCard";
 import { CommentForm } from "./CommentForm";
 import {
-  applyReaction,
   deleteComment,
   invalidateSubject,
   patchSubject,
   setMinimized,
-  setReaction,
+  toggleReaction,
   updateComment,
   updateReviewBody,
   updateSubjectBody,
@@ -99,9 +98,7 @@ export function Timeline({ owner, repo, number, kind, subject, beforeComposer, c
         patch<IssueCommentItem>(id, (c) => ({ ...c, isMinimized: minimize, minimizedReason: minimize ? (reason ?? "OUTDATED").toLowerCase() : null }));
       },
       react: (id, content, add) => {
-        const apply = (a: boolean) => patch<IssueCommentItem>(id, (c) => ({ ...c, reactionGroups: applyReaction(c.reactionGroups, content, a) }));
-        apply(add);
-        setReaction(id, content, add).catch(() => apply(!add));
+        toggleReaction(id, content, add, (fn) => patch<IssueCommentItem>(id, (c) => ({ ...c, reactionGroups: fn(c.reactionGroups) })));
       },
       saveReview: async (id, body) => {
         const r = await updateReviewBody(id, body);
@@ -179,9 +176,7 @@ const SubjectBody = memo(function SubjectBody({ subject, kind, owner, repo, numb
   );
   const onReact = useCallback(
     (content: ReactionContent, add: boolean) => {
-      const apply = (a: boolean) => patchSubject(kind, owner, repo, number, (s) => ({ reactionGroups: applyReaction(s.reactionGroups, content, a) }));
-      apply(add);
-      setReaction(subject.id, content, add).catch(() => apply(!add));
+      toggleReaction(subject.id, content, add, (fn) => patchSubject(kind, owner, repo, number, (s) => ({ reactionGroups: fn(s.reactionGroups) })));
     },
     [kind, subject.id, owner, repo, number],
   );

@@ -36,6 +36,10 @@ function run(name: string, op: Operation, vars: Record<string, unknown>) {
   return data.data;
 }
 
-run("issue timeline", q.ISSUE_TIMELINE_QUERY, { owner: SB.owner, repo: SB.name, number: 1, types: q.ISSUE_ITEM_TYPES, withTotal: true });
+const issue = run("issue timeline", q.ISSUE_TIMELINE_QUERY, { owner: SB.owner, repo: SB.name, number: 1, types: q.ISSUE_ITEM_TYPES, withTotal: true });
 run("pull timeline", q.PULL_TIMELINE_QUERY, { owner: "microsoft", repo: "vscode", number: 288294, types: q.PULL_ITEM_TYPES, withTotal: true, skip: 50 });
 run("stamp", q.SUBJECT_STAMP_QUERY, { owner: SB.owner, repo: SB.name, number: 1 });
+const ids = (issue?.repository?.issue?.timelineItems?.nodes ?? [])
+  .filter((n: { __typename: string; id?: string }) => n.__typename === "IssueComment" && n.id)
+  .map((n: { id: string }) => n.id);
+if (ids.length) run("timeline reactions", q.TIMELINE_REACTIONS_QUERY, { ids });

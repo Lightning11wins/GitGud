@@ -17,9 +17,9 @@
 import { gql } from "@/api/client";
 import { gqlMutation } from "@/api/operation";
 import { keys } from "@/api/keys";
-import { queryClient } from "@/api/queryClient";
+import { persistQueryData, queryClient } from "@/api/queryClient";
 import type { SubjectKind } from "@/api/prefetch";
-import type { ReactionContent, ReactionGroup, SubjectMeta } from "@/api/types";
+import { REACTION_FIELDS, type ReactionContent, type ReactionGroup, type SubjectMeta } from "@/api/types";
 import { ISSUE_COMMENT_FIELDS } from "./queries";
 import type { IssueCommentItem } from "./types";
 
@@ -71,12 +71,46 @@ export async function setMinimized(id: string, minimize: boolean, reason: Minimi
   else await gql(gqlMutation("UnminimizeComment", "$id: ID!", "unminimizeComment(input: { subjectId: $id }) { clientMutationId }"), { id });
 }
 
-export async function setReaction(subjectId: string, content: ReactionContent, add: boolean) {
-  const op = add ? "addReaction" : "removeReaction";
-  await gql(gqlMutation(add ? "AddReaction" : "RemoveReaction", "$id: ID!, $content: ReactionContent!", `${op}(input: { subjectId: $id, content: $content }) { clientMutationId }`), {
-    id: subjectId,
-    content,
+const ADD_REACTION = gqlMutation("AddReaction", "$id: ID!, $content: ReactionContent!", `addReaction(input: { subjectId: $id, content: $content }) { ${REACTION_FIELDS} }`);
+const REMOVE_REACTION = gqlMutation("RemoveReaction", "$id: ID!, $content: ReactionContent!", `removeReaction(input: { subjectId: $id, content: $content }) { ${REACTION_FIELDS} }`);
+
+export async function setReaction(subjectId: string, content: ReactionContent, add: boolean): Promise<ReactionGroup[]> {
+  if (add) {
+    const d = await gql<{ addReaction: { reactionGroups: ReactionGroup[] } }>(ADD_REACTION, { id: subjectId, content });
+    return d.addReaction.reactionGroups;
+  }
+  const d = await gql<{ removeReaction: { reactionGroups: ReactionGroup[] } }>(REMOVE_REACTION, { id: subjectId, content });
+  return d.removeReaction.reactionGroups;
+}
+
+/** Per-subject toggle queue so quick clicks reach GitHub in order. */
+const reactionQueues = new Map<string, { chain: Promise<void>; pending: number }>();
+
+/**
+ * Applies an optimistic reaction toggle at once, runs the mutations for `subjectId` in order, and
+ * writes GitHub's returned groups once the last queued toggle settles.
+ */
+export function toggleReaction(
+  subjectId: string,
+  content: ReactionContent,
+  add: boolean,
+  patch: (fn: (groups: ReactionGroup[]) => ReactionGroup[]) => void,
+) {
+  patch((g) => applyReaction(g, content, add));
+  const q = reactionQueues.get(subjectId) ?? { chain: Promise.resolve(), pending: 0 };
+  q.pending++;
+  q.chain = q.chain.then(async () => {
+    try {
+      const server = await setReaction(subjectId, content, add);
+      if (q.pending === 1) patch(() => server);
+    } catch {
+      patch((g) => applyReaction(g, content, !add));
+    } finally {
+      q.pending--;
+      if (q.pending === 0 && reactionQueues.get(subjectId) === q) reactionQueues.delete(subjectId);
+    }
   });
+  reactionQueues.set(subjectId, q);
 }
 
 /** Reaction groups after the viewer adds or removes `content`. */
@@ -132,13 +166,14 @@ export function subjectKey(kind: SubjectKind, owner: string, repo: string, numbe
   return kind === "issue" ? keys.issue(owner, repo, number) : keys.pull(owner, repo, number);
 }
 
-/** Patches the cached issue/PR metadata in place. */
+/** Patches the cached issue/PR metadata in place and persists it. */
 export function patchSubject(kind: SubjectKind, owner: string, repo: string, number: number, patch: (s: SubjectMeta) => Partial<SubjectMeta>) {
   const key = subjectKey(kind, owner, repo, number);
   if (!queryClient.getQueryData(key)) return;
   // An in-flight refetch started before this change would overwrite it.
   void queryClient.cancelQueries({ queryKey: key, exact: true });
   queryClient.setQueryData<SubjectMeta>(key, (old) => (old && "id" in old ? { ...old, ...patch(old) } : old));
+  persistQueryData(key);
 }
 
 /** Refetches the subject metadata and its timeline after a change. */

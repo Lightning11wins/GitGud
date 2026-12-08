@@ -238,3 +238,8 @@ export const SUBJECT_STAMP_QUERY = gqlQuery("SubjectStamp", "$owner: String!, $r
       issueOrPullRequest(number: $number) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } }
     }
   `);
+
+/** Reactions for cached timeline comments and reviews; GitHub scores `nodes(ids:)` at 1 point for up to 100 ids. */
+export const TIMELINE_REACTIONS_QUERY = gqlQuery("TimelineReactions", "$ids: [ID!]!", `
+    nodes(ids: $ids) { id ... on Reactable { ${REACTION_FIELDS} } }
+  `);

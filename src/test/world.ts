@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import type { ReactionContent, ReactionGroup } from "@/api/types";
 import type { FakeGitHub } from "./fakeGitHub";
 
 export interface FakeLabel {
@@ -35,6 +36,7 @@ export interface FakeIssue {
   labels: FakeLabel[];
   /** Timeline nodes, oldest first. */
   timeline: Record<string, unknown>[];
+  reactionGroups: ReactionGroup[];
 }
 
 export const VIEWER = { login: "octo", name: "Octo Cat", avatarUrl: "https://avatars.githubusercontent.com/u/1", url: "https://github.com/octo" };
@@ -114,7 +116,7 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
     author: ACTOR,
     authorAssociation: "OWNER",
     milestone: null,
-    reactionGroups: [],
+    reactionGroups: i.reactionGroups,
     repository: { id: "R_1", nameWithOwner: slug, viewerPermission: "ADMIN" },
     issueType: null,
     subIssues: { totalCount: 0, nodes: [] },
@@ -187,6 +189,34 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
     touch(issue);
     return { updateIssue: { issue: { id } } };
   });
+  const reactableById = (id: string): { reactionGroups: ReactionGroup[] } | undefined => {
+    for (const issue of issues) {
+      if (issue.id === id) return issue;
+      const item = issue.timeline.find((t) => t.id === id) as { reactionGroups?: ReactionGroup[] } | undefined;
+      if (item?.reactionGroups) return item as { reactionGroups: ReactionGroup[] };
+    }
+    return undefined;
+  };
+  const mutateReaction = (id: string, content: ReactionContent, add: boolean): ReactionGroup[] => {
+    const target = reactableById(id);
+    if (!target) throw new Error(`Failed to find reactable ${id}`);
+    const existing = target.reactionGroups.find((g) => g.content === content);
+    const list = existing ? target.reactionGroups : [...target.reactionGroups, { content, viewerHasReacted: false, reactors: { totalCount: 0, nodes: [] } }];
+    target.reactionGroups = list.map((g) => {
+      if (g.content !== content || g.viewerHasReacted === add) return g;
+      const nodes = add ? [...g.reactors.nodes, { login: VIEWER.login }] : g.reactors.nodes.filter((n) => n.login !== VIEWER.login);
+      return { ...g, viewerHasReacted: add, reactors: { totalCount: Math.max(0, g.reactors.totalCount + (add ? 1 : -1)), nodes } };
+    });
+    return target.reactionGroups;
+  };
+  gh.gql("TimelineReactions", ({ ids }) => ({
+    nodes: (ids as string[]).map((id) => {
+      const target = reactableById(id);
+      return target ? { id, reactionGroups: target.reactionGroups } : null;
+    }),
+  }));
+  gh.gql("AddReaction", ({ id, content }) => ({ addReaction: { reactionGroups: mutateReaction(id, content, true) } }));
+  gh.gql("RemoveReaction", ({ id, content }) => ({ removeReaction: { reactionGroups: mutateReaction(id, content, false) } }));
 
   return {
     issues,
@@ -212,6 +242,7 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
         updatedAt: now,
         labels: [],
         timeline: [],
+        reactionGroups: [],
         ...fields,
       };
       issues.push(issue);

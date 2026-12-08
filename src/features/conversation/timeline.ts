@@ -14,19 +14,22 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { hashKey, useQuery, type Query } from "@tanstack/react-query";
-import { GitHubError, gql, type PageInfo } from "@/api/client";
+import { hashKey, useQuery, type Query, type QueryKey } from "@tanstack/react-query";
+import { GitHubError, gql, gqlPartial, mapLimit, type PageInfo } from "@/api/client";
 import { keys } from "@/api/keys";
-import { persistQueryData, probeThenLoad, queryClient } from "@/api/queryClient";
+import { persistedData, persistQueryData, queryClient } from "@/api/queryClient";
 import type { SubjectKind } from "@/api/prefetch";
+import type { ReactionGroup } from "@/api/types";
 import * as q from "./queries";
-import { countsTrusted, createMerger, FULL_RELOAD_MS, recheckDue, reloadDue, resumed, type TimelineCounts } from "./timelineMerge";
+import { countsTrusted, createMerger, FULL_RELOAD_MS, mergeReactions, reactableIds, recheckDue, reloadDue, resumed, type TimelineCounts } from "./timelineMerge";
 import type { TimelineData, TimelineItem } from "./types";
 /** A subject meta query fetched this recently counts as a fresh probe. */
 const META_FRESH_MS = 10_000;
 
 /** Timeline items per request; the API maximum. */
 const PAGE_SIZE = 100;
+/** Max ids GitHub accepts in one `nodes(ids:)` call. */
+const REACTIONS_CHUNK = 100;
 /** Concurrent page requests once the item count is known. */
 const PARALLEL = 8;
 
@@ -165,15 +168,50 @@ async function fetchItems(
   return { items, added, endCursor, complete: !last.pageInfo.hasNextPage && (trusted || !last.nodes.length), counts };
 }
 
+type ReactionNode = { id: string; reactionGroups?: ReactionGroup[] } | null;
+
+/** Fetches current `reactionGroups` for `ids`, ignoring nodes deleted on GitHub. */
+async function fetchReactions(ids: string[], signal?: AbortSignal): Promise<Map<string, ReactionGroup[]>> {
+  const fresh = new Map<string, ReactionGroup[]>();
+  if (!ids.length) return fresh;
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += REACTIONS_CHUNK) chunks.push(ids.slice(i, i + REACTIONS_CHUNK));
+  const pages = await mapLimit(chunks, PARALLEL, async (chunk) => {
+    const { data, errors } = await gqlPartial<{ nodes: ReactionNode[] }>(q.TIMELINE_REACTIONS_QUERY, { ids: chunk }, { signal });
+    const unexpected = errors.filter((e) => e.type !== "NOT_FOUND");
+    if (unexpected.length) {
+      throw new GitHubError(`Failed to run GraphQL ${q.TIMELINE_REACTIONS_QUERY.name}: ${unexpected.map((e) => e.message).join("; ")}`, 200, unexpected);
+    }
+    return data?.nodes ?? [];
+  });
+  for (const nodes of pages) {
+    for (const node of nodes) {
+      if (node?.id && node.reactionGroups) fresh.set(node.id, node.reactionGroups);
+    }
+  }
+  return fresh;
+}
+
+/** Refreshes reactions for `ids` on `data`, keeping any local edit made while the request was in flight. */
+async function withFreshReactions(key: QueryKey, data: TimelineData, ids: string[], signal?: AbortSignal): Promise<TimelineData> {
+  if (!ids.length) return data;
+  const gen = editGen.get(hashKey(key));
+  const fresh = await fetchReactions(ids, signal);
+  if (editGen.get(hashKey(key)) !== gen) return queryClient.getQueryData<TimelineData>(key) ?? data;
+  const items = mergeReactions(data.items, fresh);
+  return items === data.items ? data : { ...data, items };
+}
+
 /**
  * Loads the timeline for a new `stamp`, or for a `recheck` of an unchanged one. A cached timeline that
  * fits in one page reloads whole, which costs the same as resuming and catches items GitHub inserted
  * before the cursor. A longer one resumes after its end cursor when the cache is recent or rechecked,
- * and falls back to a full reload when the item counts don't add up (e.g. deletions).
+ * refreshes reactions on its cached items, and falls back to a full reload when the item counts don't
+ * add up (e.g. deletions).
  */
-async function loadTimeline(subject: Subject, stamp: string, maxPages: number, recheck = false): Promise<TimelineData> {
+async function loadTimeline(subject: Subject, stamp: string, maxPages: number, recheck = false, cached?: TimelineData): Promise<TimelineData> {
   const key = keys.timeline(subject.owner, subject.repo, subject.number);
-  const cached = queryClient.getQueryData<TimelineData>(key);
+  cached ??= queryClient.getQueryData<TimelineData>(key);
   const startedAt = Date.now();
   const gen = editGen.get(hashKey(key));
   const onProgress = (items: TimelineItem[], endCursor: string | null) => {
@@ -193,7 +231,11 @@ async function loadTimeline(subject: Subject, stamp: string, maxPages: number, r
   };
   if (cached?.endCursor && cached.items.length >= PAGE_SIZE && (recheck || startedAt - cached.fullAt < FULL_RELOAD_MS)) {
     const next = resumed(cached, await fetchItems(subject, cached, maxPages, onProgress), stamp);
-    if (next) return { ...next, checkedAt: startedAt };
+    if (next) {
+      // Skip refreshing reactions on an incomplete first page just prefetched seconds ago.
+      const reused = cached.stamp || startedAt - cached.fullAt >= META_FRESH_MS ? reactableIds(cached.items) : [];
+      return withFreshReactions(key, { ...next, checkedAt: startedAt }, reused, subject.signal);
+    }
     // Progress may have moved the cursor past the change, so a failed reload must not resume.
     queryClient.setQueryData<TimelineData>(key, (d) => d && { ...d, fullAt: 0 });
   }
@@ -237,14 +279,23 @@ async function subjectStamp({ kind, owner, repo, number, signal }: Subject): Pro
   return d.repository.issueOrPullRequest?.updatedAt ?? "";
 }
 
-function timelineQueryFn(subject: Subject, maxPages = Infinity) {
+async function timelineQueryFn(subject: Subject, maxPages = Infinity): Promise<TimelineData> {
   const key = keys.timeline(subject.owner, subject.repo, subject.number);
   const probe = () => subjectStamp(subject);
-  const load = (stamp: string) => loadTimeline(subject, stamp, maxPages);
-  const cached = queryClient.getQueryData<TimelineData>(key);
-  if (reloadDue(cached, Date.now())) return probe().then(load);
-  if (recheckDue(cached, Date.now())) return probe().then((stamp) => loadTimeline(subject, stamp, maxPages, stamp === cached!.stamp));
-  return probeThenLoad(key, probe, (stamp) => stamp.then(load));
+  const cached = queryClient.getQueryData<TimelineData>(key) ?? (await persistedData<TimelineData>(key));
+  const now = Date.now();
+  if (reloadDue(cached, now)) return loadTimeline(subject, await probe(), maxPages, false, cached);
+  if (recheckDue(cached, now)) {
+    const stamp = await probe();
+    return loadTimeline(subject, stamp, maxPages, stamp === cached!.stamp, cached);
+  }
+  if (cached) {
+    const stamp = await probe();
+    // Reactions don't change GitHub's `updatedAt`, so refresh them even when the stamp matches.
+    if (cached.stamp && stamp === cached.stamp) return withFreshReactions(key, cached, reactableIds(cached.items), subject.signal);
+    return loadTimeline(subject, stamp, maxPages, false, cached);
+  }
+  return loadTimeline(subject, await probe(), maxPages, false, undefined);
 }
 
 export function useTimeline(kind: SubjectKind, owner: string, repo: string, number: number) {

@@ -15,10 +15,32 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, expect, it } from "vitest";
-import { countsMatch, countsTrusted, createMerger, FULL_RELOAD_MS, RECHECK_MS, recheckDue, reloadDue, resumed, type ResumeResult } from "./timelineMerge";
+import type { ReactionGroup } from "@/api/types";
+import {
+  countsMatch,
+  countsTrusted,
+  createMerger,
+  FULL_RELOAD_MS,
+  mergeReactions,
+  reactableIds,
+  RECHECK_MS,
+  recheckDue,
+  reloadDue,
+  resumed,
+  sameReactionGroups,
+  type ResumeResult,
+} from "./timelineMerge";
 import type { TimelineData, TimelineItem } from "./types";
 
-const comment = (id: string, body = id) => ({ __typename: "IssueComment", id, body }) as unknown as TimelineItem;
+const reaction = (content: ReactionGroup["content"], logins: string[], viewerHasReacted = false): ReactionGroup => ({
+  content,
+  viewerHasReacted,
+  reactors: { totalCount: logins.length, nodes: logins.map((login) => ({ login })) },
+});
+
+const comment = (id: string, body = id, reactionGroups: ReactionGroup[] = []) => ({ __typename: "IssueComment", id, body, reactionGroups }) as unknown as TimelineItem;
+const review = (id: string, body: string, state = "COMMENTED", reactionGroups: ReactionGroup[] = []) =>
+  ({ __typename: "PullRequestReview", id, body, state, reactionGroups }) as unknown as TimelineItem;
 const commit = (id: string) => ({ __typename: "PullRequestCommit", id }) as TimelineItem;
 const event = (id: string, __typename = "LabeledEvent") => ({ __typename, id }) as TimelineItem;
 
@@ -147,5 +169,52 @@ describe("recheckDue", () => {
     expect(recheckDue(checked, cached.fullAt + RECHECK_MS)).toBe(false);
     expect(recheckDue({ ...cached, stamp: "" }, cached.fullAt + RECHECK_MS)).toBe(false);
     expect(recheckDue(undefined, 0)).toBe(false);
+  });
+});
+
+describe("reactableIds", () => {
+  it("selects comments and submitted reviews with bodies", () => {
+    const items = [
+      commit("c1"),
+      event("e1"),
+      comment("IC_1"),
+      comment("optimistic-123"),
+      review("PRR_empty", "   "),
+      review("PRR_pending", "looks good", "PENDING"),
+      review("PRR_body", "looks good", "APPROVED"),
+    ];
+    expect(reactableIds(items)).toEqual(["IC_1", "PRR_body"]);
+  });
+});
+
+describe("sameReactionGroups", () => {
+  it("compares counts, viewer state, and reactor logins", () => {
+    const a = [reaction("THUMBS_UP", ["alice"])];
+    expect(sameReactionGroups(a, [reaction("THUMBS_UP", ["alice"])])).toBe(true);
+    expect(sameReactionGroups(a, [reaction("THUMBS_UP", ["bob"])])).toBe(false);
+    expect(sameReactionGroups(a, [reaction("THUMBS_UP", ["alice"], true)])).toBe(false);
+    expect(sameReactionGroups(a, [reaction("HEART", ["alice"])])).toBe(false);
+  });
+});
+
+describe("mergeReactions", () => {
+  it("keeps array and item references identical when nothing changed", () => {
+    const c1 = comment("IC_1", "one", [reaction("THUMBS_UP", ["alice"])]);
+    const c2 = comment("IC_2", "two", []);
+    const items = [c1, c2];
+    const next = mergeReactions(items, new Map([["IC_1", [reaction("THUMBS_UP", ["alice"])]], ["IC_2", []]]));
+    expect(next).toBe(items);
+  });
+
+  it("replaces only items whose reactions changed", () => {
+    const c1 = comment("IC_1", "one", [reaction("THUMBS_UP", ["alice"])]);
+    const c2 = comment("IC_2", "two", []);
+    const items = [c1, c2];
+    const updated = [reaction("ROCKET", ["bob"])];
+    const next = mergeReactions(items, new Map([["IC_1", [reaction("THUMBS_UP", ["alice"])]], ["IC_2", updated]]));
+    expect(next).not.toBe(items);
+    expect(next[0]).toBe(c1);
+    expect(next[1]).not.toBe(c2);
+    expect((next[1] as unknown as { reactionGroups: ReactionGroup[] }).reactionGroups).toBe(updated);
   });
 });

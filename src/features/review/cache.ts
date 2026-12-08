@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { keys } from "@/api/keys";
-import { queryClient } from "@/api/queryClient";
+import { persistQueryData, queryClient } from "@/api/queryClient";
 import type { ReviewComment, ReviewThread } from "@/api/types";
 
 interface PrRef {
@@ -24,11 +24,12 @@ interface PrRef {
   number: number;
 }
 
-/** Replaces one thread in the cached thread list; return null from `fn` to remove it. */
+/** Replaces one thread in the cached thread list and persists it; return null from `fn` to remove it. */
 export async function patchThread({ owner, repo, number }: PrRef, threadId: string, fn: (t: ReviewThread) => ReviewThread | null) {
+  const key = keys.reviewThreads(owner, repo, number);
   // A fetch already in flight would overwrite this edit with pre-mutation data.
-  await queryClient.cancelQueries({ queryKey: keys.reviewThreads(owner, repo, number) });
-  queryClient.setQueryData<ReviewThread[]>(keys.reviewThreads(owner, repo, number), (list) => {
+  await queryClient.cancelQueries({ queryKey: key });
+  queryClient.setQueryData<ReviewThread[]>(key, (list) => {
     if (!list) return list;
     const out: ReviewThread[] = [];
     for (const t of list) {
@@ -40,6 +41,7 @@ export async function patchThread({ owner, repo, number }: PrRef, threadId: stri
     }
     return out;
   });
+  persistQueryData(key);
 }
 
 /** Replaces one comment in the cached thread list. */

@@ -15,7 +15,8 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Pure timeline merge and freshness rules, kept free of the cache so they can be unit tested.
-import type { TimelineData, TimelineItem } from "./types";
+import type { ReactionGroup } from "@/api/types";
+import type { ReviewItem, TimelineData, TimelineItem } from "./types";
 
 /** Cached timelines older than this are refetched from scratch so edits by others show up. */
 export const FULL_RELOAD_MS = 30 * 60_000;
@@ -105,4 +106,44 @@ export function reloadDue(cached: TimelineData | undefined, now: number): boolea
 /** True when `cached` is complete but hasn't been checked for appended references in `RECHECK_MS`. */
 export function recheckDue(cached: TimelineData | undefined, now: number): boolean {
   return !!cached?.stamp && !!cached.endCursor && now - (cached.checkedAt ?? cached.fullAt) >= RECHECK_MS;
+}
+
+/** Ids of timeline items whose reactions are rendered: comments and submitted reviews with a body. */
+export function reactableIds(items: TimelineItem[]): string[] {
+  const ids: string[] = [];
+  for (const it of items) {
+    if (it.id.startsWith("optimistic-")) continue;
+    if (it.__typename === "IssueComment") ids.push(it.id);
+    else if (it.__typename === "PullRequestReview" && (it as ReviewItem).state !== "PENDING" && (it as ReviewItem).body.trim().length > 0) ids.push(it.id);
+  }
+  return ids;
+}
+
+/** True when two reaction group lists have the same counts, viewer state, and reactor logins. */
+export function sameReactionGroups(a: ReactionGroup[], b: ReactionGroup[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x.content !== y.content || x.viewerHasReacted !== y.viewerHasReacted || x.reactors.totalCount !== y.reactors.totalCount) return false;
+    const xn = x.reactors.nodes;
+    const yn = y.reactors.nodes;
+    if (xn.length !== yn.length) return false;
+    for (let j = 0; j < xn.length; j++) if (xn[j].login !== yn[j].login) return false;
+  }
+  return true;
+}
+
+/** Applies `fresh` reactions to matching items, keeping unchanged items and the array identical. */
+export function mergeReactions(items: TimelineItem[], fresh: ReadonlyMap<string, ReactionGroup[]>): TimelineItem[] {
+  if (!fresh.size) return items;
+  let changed = false;
+  const next = items.map((it) => {
+    const groups = fresh.get(it.id);
+    if (!groups || !("reactionGroups" in it) || sameReactionGroups(it.reactionGroups, groups)) return it;
+    changed = true;
+    return { ...it, reactionGroups: groups };
+  });
+  return changed ? next : items;
 }
