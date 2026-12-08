@@ -481,13 +481,18 @@ function SuggestionList(props: {
   onHover: (i: number) => void;
 }) {
   const { textarea, trigger, suggestions, active, onPick, onHover } = props;
-  if (!textarea) return null;
-  const pos = caretPosition(textarea, trigger.start);
-  const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 21;
-  const top = Math.min(pos.top + lineHeight + 4, textarea.clientHeight + 4);
-  const left = Math.min(pos.left, Math.max(0, textarea.clientWidth - 300));
+  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  // Measuring forces layout, so it runs only when the text before the trigger moves it.
+  const before = textarea?.value.slice(0, trigger.start);
+  useLayoutEffect(() => {
+    if (!textarea) return;
+    const pos = caretPosition(textarea, trigger.start);
+    const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 21;
+    setPlace({ top: Math.min(pos.top + lineHeight + 4, textarea.clientHeight + 4), left: Math.min(pos.left, Math.max(0, textarea.clientWidth - 300)) });
+  }, [textarea, trigger.start, before]);
+  if (!textarea || !place) return null;
   return (
-    <div className="composer-suggest popover" style={{ position: "absolute", top, left }} role="listbox">
+    <div className="composer-suggest popover" style={{ position: "absolute", top: place.top, left: place.left }} role="listbox">
       {suggestions.map((s, i) => (
         <button
           key={s.kind === "@" ? s.item.login : s.item.number}

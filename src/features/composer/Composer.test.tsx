@@ -59,4 +59,31 @@ describe("Composer", () => {
     await waitFor(() => expect(textarea().value).toBe(""));
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it("places mention suggestions without measuring the text again while moving through them", async () => {
+    queryClient.setQueryData(
+      ["mentionable", "acme", "app"],
+      [
+        { login: "octo", name: "Octo Cat", avatarUrl: "https://avatars.githubusercontent.com/u/1" },
+        { login: "octavia", name: null, avatarUrl: "https://avatars.githubusercontent.com/u/2" },
+      ],
+    );
+    render(<CommentBox number={1} />);
+    const type = (value: string) => {
+      textarea().focus();
+      fireEvent.change(textarea(), { target: { value } });
+      textarea().setSelectionRange(value.length, value.length);
+    };
+    type("Thanks @");
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    const append = vi.spyOn(document.body, "appendChild");
+
+    fireEvent.keyDown(textarea(), { key: "ArrowDown" });
+    fireEvent.mouseEnter(screen.getAllByRole("option")[0]);
+    type("Thanks @oct");
+    await waitFor(() => expect(screen.getAllByRole("option")[0].textContent).toContain("octo"));
+    expect(screen.getAllByRole("option")[0].getAttribute("aria-selected")).toBe("true");
+    expect(append).not.toHaveBeenCalled();
+    append.mockRestore();
+  });
 });
