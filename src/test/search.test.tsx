@@ -55,6 +55,15 @@ describe("repo list search", () => {
     expect(screen.queryByText("Typo in docs")).toBeNull();
   });
 
+  it("hides the previous repository's description until the new one's arrives", async () => {
+    fakeRepo(github());
+    openApp("/acme/app");
+    await screen.findByText("A fake repository");
+    github().hold("RepoCounts");
+    await navigate("/acme/other");
+    expect(screen.queryByText("A fake repository")).toBeNull();
+  });
+
   it("clears the keyboard selection when the search changes", async () => {
     const repo = fakeRepo(github());
     repo.addIssue({ title: "Crash on start" });

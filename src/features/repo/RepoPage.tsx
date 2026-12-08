@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { keepPreviousData, useQuery, type QueryKey } from "@tanstack/react-query";
+import { useQuery, type QueryKey } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
 import { CheckIcon, CodeIcon, IssueOpenedIcon, GitPullRequestIcon, LockIcon, RepoIcon } from "@primer/octicons-react";
 import { gql } from "@/api/client";
@@ -126,7 +126,8 @@ export function RepoPage({ kind }: { kind?: Kind }) {
   const counts = useQuery({
     queryKey: keys.repoCounts(owner, repo, base),
     queryFn: () => fetchCounts(owner, repo, base),
-    placeholderData: keepPreviousData,
+    // The repository's previous search keeps its description and badge in place.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === owner && prevQuery.queryKey[2] === repo ? prev : undefined),
   });
 
   const { key: listQueryKey, search } = listKey(owner, repo, kind, q);
