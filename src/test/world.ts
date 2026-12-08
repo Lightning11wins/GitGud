@@ -34,6 +34,8 @@ export interface FakeIssue {
   createdAt: string;
   updatedAt: string;
   labels: FakeLabel[];
+  /** Issue field values, as `issueFieldValues` nodes. */
+  fieldValues: Record<string, unknown>[];
   /** Timeline nodes, oldest first. */
   timeline: Record<string, unknown>[];
   reactionGroups: ReactionGroup[];
@@ -124,8 +126,8 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
     parent: null,
     closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
     participants: { totalCount: 0, nodes: [] },
-    issueFieldValues: { nodes: [] },
-    viewerCanSetFields: false,
+    issueFieldValues: { nodes: i.fieldValues },
+    viewerCanSetFields: true,
   });
 
   /** Issues matching the `is:open` / `is:closed` part of a search, newest update first. */
@@ -241,6 +243,7 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
         createdAt: now,
         updatedAt: now,
         labels: [],
+        fieldValues: [],
         timeline: [],
         reactionGroups: [],
         ...fields,

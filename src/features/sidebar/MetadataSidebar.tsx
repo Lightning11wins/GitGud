@@ -403,8 +403,10 @@ function FieldValueView({ field, value }: { field: IssueField; value: IssueField
           {value.options?.map((o) => <OptionChip key={o.id} option={o} />)}
         </span>
       );
-    case "DATE":
-      return <span className="truncate">{dateValueFmt.format(new Date(String(value.value).slice(0, 10)))}</span>;
+    case "DATE": {
+      const date = new Date(String(value.value ?? "").slice(0, 10));
+      return <span className="truncate">{Number.isNaN(date.getTime()) ? String(value.value ?? "") : dateValueFmt.format(date)}</span>;
+    }
     default:
       return <span className="truncate">{String(value.value ?? "")}</span>;
   }
