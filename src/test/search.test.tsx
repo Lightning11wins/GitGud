@@ -112,4 +112,14 @@ describe("list filters", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Labels" }));
     expect(await screen.findByText("Failed to load labels")).toBeTruthy();
   });
+
+  it("says when a picked label can't be searched for", async () => {
+    fakeRepo(github()).addLabel('say "hi"');
+    openApp("/acme/app");
+    const button = await screen.findByRole("button", { name: "Labels" });
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("option", { name: /say "hi"/ }));
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/can't quote a value with a double quote/);
+  });
 });

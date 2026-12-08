@@ -56,13 +56,15 @@ export interface ListFiltersProps {
   kind?: "issue" | "pr";
   q: string;
   setQ: (q: string) => void;
+  /** Called when a picked filter can't be written into the query. */
+  onError: (error: unknown) => void;
   sort: string;
   /** Loaded rows, whose authors fill the Author menu. */
   items: ListItem[] | undefined;
 }
 
 /** Author, Labels, Milestones, Assignees, Types or Reviews, and Sort menus that edit the search query. */
-export function ListFilters({ owner, repo, kind, q, setQ, sort, items }: ListFiltersProps) {
+export function ListFilters({ owner, repo, kind, q, setQ, onError, sort, items }: ListFiltersProps) {
   const [menu, setMenu] = useState<{ which: Menu; anchor: HTMLElement } | null>(null);
   const [authorText, setAuthorText] = useState("");
   const labels = useRepoLabels(owner, repo, menu?.which === "label");
@@ -96,10 +98,21 @@ export function ListFilters({ owner, repo, kind, q, setQ, sort, items }: ListFil
     </button>
   );
 
+  const applyQ = (next: () => string) => {
+    let value: string;
+    try {
+      value = next();
+    } catch (e) {
+      onError(e);
+      return;
+    }
+    setQ(value);
+  };
+
   const menuProps = (which: Qualifier, anchor: HTMLElement) => ({
     anchor,
     initial: getQualifier(q, which),
-    onApply: (values: string[]) => setQ(setQualifier(q, which, values)),
+    onApply: (values: string[]) => applyQ(() => setQualifier(q, which, values)),
     onClose: () => setMenu(null),
   });
 
@@ -109,7 +122,7 @@ export function ListFilters({ owner, repo, kind, q, setQ, sort, items }: ListFil
   const applyLabels = (values: string[]) => {
     const others = getQualifier(q, "no").filter((v) => v.toLowerCase() !== "label");
     const no = values.includes(NO_LABEL.name) ? [...others, "label"] : others;
-    setQ(setQualifier(setQualifier(q, "label", values.filter((v) => v !== NO_LABEL.name)), "no", no));
+    applyQ(() => setQualifier(setQualifier(q, "label", values.filter((v) => v !== NO_LABEL.name)), "no", no));
   };
 
   return (

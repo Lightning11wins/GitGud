@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import { useState } from "react";
 import { useQuery, type QueryKey } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
 import { CheckIcon, CodeIcon, IssueOpenedIcon, GitPullRequestIcon, LockIcon, RepoIcon } from "@primer/octicons-react";
@@ -118,7 +119,11 @@ export function RepoPage({ kind }: { kind?: Kind }) {
   const { owner = "", repo = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? DEFAULT_Q;
-  const setQ = (next: string) => setParams(next === DEFAULT_Q ? {} : { q: next }, { replace: true });
+  const [filterError, setFilterError] = useState<unknown>();
+  const setQ = (next: string) => {
+    setFilterError(undefined);
+    setParams(next === DEFAULT_Q ? {} : { q: next }, { replace: true });
+  };
   const slug = `${owner}/${repo}`;
   useTitle(kind === "issue" ? "Issues" : kind === "pr" ? "Pull requests" : null, slug);
 
@@ -208,6 +213,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
         )}
       </div>
 
+      {filterError !== undefined && <ErrorBanner error={filterError} />}
       {counts.error && !c && <ErrorBanner error={counts.error} action={<button className="btn sm" onClick={() => void counts.refetch()}>Retry</button>} />}
 
       <SubjectList
@@ -249,7 +255,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
             ))}
           </>
         }
-        actions={<ListFilters owner={owner} repo={repo} kind={kind} q={q} setQ={setQ} sort={sort} items={list.data?.items} />}
+        actions={<ListFilters owner={owner} repo={repo} kind={kind} q={q} setQ={setQ} onError={setFilterError} sort={sort} items={list.data?.items} />}
       />
     </div>
   );
