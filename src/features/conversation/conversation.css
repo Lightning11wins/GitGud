@@ -299,6 +299,14 @@
   margin-left: auto;
   padding-left: 8px;
 }
+.tl-commit-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
 .tl-commit-sha {
   font-size: 12px;
   color: var(--fg-muted);

@@ -603,17 +603,19 @@ const TimelineCommit = memo(function TimelineCommit({
           )}
           <span className="tl-commit-end">
             <SignatureLabel signature={detail?.signature} />
-            {outcome && (
-              <CommitChecksButton owner={owner} repo={repo} number={number} oid={c.oid}>
-                {outcome === "success" ? (
-                  <CheckIcon size={14} className="check-icon success" aria-label="Checks passed" />
-                ) : outcome === "failure" ? (
-                  <XIcon size={14} className="check-icon failure" aria-label="Checks failed" />
-                ) : (
-                  <OutcomeIcon outcome={outcome} size={14} />
-                )}
-              </CommitChecksButton>
-            )}
+            <span className="tl-commit-status">
+              {outcome && (
+                <CommitChecksButton owner={owner} repo={repo} number={number} oid={c.oid}>
+                  {outcome === "success" ? (
+                    <CheckIcon size={14} className="check-icon success" aria-label="Checks passed" />
+                  ) : outcome === "failure" ? (
+                    <XIcon size={14} className="check-icon failure" aria-label="Checks failed" />
+                  ) : (
+                    <OutcomeIcon outcome={outcome} size={14} />
+                  )}
+                </CommitChecksButton>
+              )}
+            </span>
             <Link to={to} className="mono tl-commit-sha">
               {c.abbreviatedOid}
             </Link>
