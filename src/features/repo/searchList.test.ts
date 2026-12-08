@@ -62,6 +62,13 @@ describe("fetchAtLeast", () => {
     expect(data).toMatchObject({ hasNextPage: true, endCursor: "4" });
   });
 
+  it("fails when GitHub claims more results without a new cursor", async () => {
+    const stuck = async (): Promise<ListData> => ({ items: [item("a")], total: 2, hasNextPage: true, endCursor: null });
+    await expect(fetchAtLeast(stuck, 2)).rejects.toThrow("null");
+    const repeating = async (): Promise<ListData> => ({ items: [item("a")], total: 2, hasNextPage: true, endCursor: "1" });
+    await expect(fetchAtLeast(repeating, 2)).rejects.toThrow('"1"');
+  });
+
   it("stops at the end of the results", async () => {
     const s = search(["a", "c"], 2);
     const data = await fetchAtLeast(s.fetch, 4);

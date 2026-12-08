@@ -257,6 +257,14 @@ export interface PageInfo {
   endCursor: string | null;
 }
 
+/** The cursor after a page fetched from `after` that has a next page. Throws when GitHub gives no new cursor to go on with. */
+export function nextCursor(pageInfo: PageInfo, after: string | null): string {
+  if (!pageInfo.endCursor || pageInfo.endCursor === after) {
+    throw new GitHubError(`Failed to load the page after cursor ${JSON.stringify(after)}: GitHub returned end cursor ${JSON.stringify(pageInfo.endCursor)}`, 200);
+  }
+  return pageInfo.endCursor;
+}
+
 /**
  * Follows a GraphQL connection to the end. `fetchPage` receives the cursor (null first)
  * and returns that page's nodes and pageInfo. `onPage` is called with all nodes so far,
@@ -273,6 +281,6 @@ export async function gqlAll<N>(
     all.push(...page.nodes);
     onPage?.(all);
     if (!page.pageInfo.hasNextPage) return all;
-    after = page.pageInfo.endCursor;
+    after = nextCursor(page.pageInfo, after);
   }
 }

@@ -20,7 +20,7 @@ import { gqlQuery } from "./operation";
 vi.mock("idb-keyval", () => ({ createStore: () => undefined, get: async () => undefined, set: async () => {}, del: async () => {}, clear: async () => {} }));
 
 const { auth } = await import("@/auth/token");
-const { gql, repoRestPath, rest, tokenScopes } = await import("./client");
+const { gql, gqlAll, repoRestPath, rest, tokenScopes } = await import("./client");
 
 const signIn = (token: string) => auth.set({ status: "signed-in", token, viewer: null });
 
@@ -72,5 +72,14 @@ describe("rest", () => {
     await rest(`${repoRestPath("cli", "x?y#z")}/pulls/1`);
     expect(fetch.mock.calls[0][0]).toBe("https://api.github.com/repos/cli/x%3Fy%23z/pulls/1");
     await expect(rest(`${repoRestPath("..", "..")}/user`)).rejects.toThrow(/not an api.github.com endpoint URL/);
+  });
+});
+
+describe("gqlAll", () => {
+  it("fails when GitHub claims another page without a new cursor", async () => {
+    const stuck = async () => ({ nodes: [1], pageInfo: { hasNextPage: true, endCursor: null } });
+    await expect(gqlAll(stuck)).rejects.toThrow("null");
+    const repeating = async () => ({ nodes: [1], pageInfo: { hasNextPage: true, endCursor: "Y3Vyc29yOjE=" } });
+    await expect(gqlAll(repeating)).rejects.toThrow('"Y3Vyc29yOjE="');
   });
 });

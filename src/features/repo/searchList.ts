@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hashKey, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { GitHubError, gql, gqlPartial } from "@/api/client";
+import { GitHubError, gql, gqlPartial, nextCursor } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { ISSUE_HEADER_FIELDS, PULL_HEADER_FIELDS, SUBJECT_HEADER_FIELDS, type SubjectHeader } from "@/api/types";
@@ -177,9 +177,11 @@ function appendUnique<T extends { id: string }>(base: T[], more: T[]): T[] {
 
 /** Fetches pages until at least `count` items (or every result) are loaded. */
 export async function fetchAtLeast<P extends Page<{ id: string }>>(fetch: (after: string | null) => Promise<P>, count: number): Promise<P> {
-  let data = await fetch(null);
+  let after: string | null = null;
+  let data = await fetch(after);
   while (data.hasNextPage && data.items.length < count) {
-    const page = await fetch(data.endCursor);
+    after = nextCursor(data, after);
+    const page = await fetch(after);
     data = { ...page, items: appendUnique(data.items, page.items) };
   }
   return data;
