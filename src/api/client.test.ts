@@ -21,11 +21,12 @@ vi.mock("idb-keyval", () => ({ createStore: () => undefined, get: async () => un
 
 const { auth } = await import("@/auth/token");
 const { gql, gqlAll, repoRestPath, rest, tokenScopes } = await import("./client");
+const { clearRateLimits, rateLimits } = await import("./rateLimit");
 
 const signIn = (token: string) => auth.set({ status: "signed-in", token, viewer: null });
 
-function respond(headers: Record<string, string>) {
-  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ data: {} }), { headers }));
+function respond(headers: Record<string, string>, status = 200) {
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify(status === 200 ? { data: {} } : { message: "Server Error" }), { status, headers }));
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -43,6 +44,17 @@ describe("tokenScopes", () => {
     respond({});
     await gql(gqlQuery("B", "", "viewer { login }"));
     expect(tokenScopes()).toBeNull();
+  });
+
+  it("keeps a classic token's scopes through errors that carry none", async () => {
+    signIn("ghp_e");
+    respond({ "X-OAuth-Scopes": "repo" });
+    await gql(gqlQuery("E", "", "viewer { login }"));
+    respond({}, 502);
+    await expect(gql(gqlQuery("E", "", "viewer { login }"))).rejects.toThrow("Server Error");
+    respond({}, 429);
+    await expect(rest("/user")).rejects.toThrow("Server Error");
+    expect(tokenScopes()).toEqual(["repo"]);
   });
 
   it("is unknown for a token that hasn't made a request", async () => {
@@ -81,5 +93,16 @@ describe("gqlAll", () => {
     await expect(gqlAll(stuck)).rejects.toThrow("null");
     const repeating = async () => ({ nodes: [1], pageInfo: { hasNextPage: true, endCursor: "Y3Vyc29yOjE=" } });
     await expect(gqlAll(repeating)).rejects.toThrow('"Y3Vyc29yOjE="');
+  });
+});
+
+describe("rate limits", () => {
+  it("ignores the unauthenticated limit on a rejected token's response", async () => {
+    clearRateLimits();
+    signIn("ghp_f");
+    const reset = String(Math.floor(Date.now() / 1000) + 3600);
+    respond({ "x-ratelimit-resource": "core", "x-ratelimit-remaining": "59", "x-ratelimit-limit": "60", "x-ratelimit-reset": reset }, 401);
+    await expect(rest("/user")).rejects.toThrow();
+    expect(rateLimits.get().core).toBeUndefined();
   });
 });

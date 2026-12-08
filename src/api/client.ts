@@ -50,8 +50,14 @@ function authHeaders(session: AuthState): Record<string, string> {
 let lastScopes: { token: string; scopes: string[] | null } | undefined;
 onEraseLocalData(() => (lastScopes = undefined));
 
-function recordScopes(session: AuthState, headers: Headers) {
-  const header = headers.get("x-oauth-scopes");
+/**
+ * Records a response's rate limit and OAuth scopes. A 401 carries the unauthenticated rate limit, and
+ * error responses (unchanged 304s too) may leave out scopes a classic token has.
+ */
+function recordResponse(session: AuthState, res: Response) {
+  if (res.status !== 401) recordRateLimit(res.headers);
+  const header = res.headers.get("x-oauth-scopes");
+  if (header === null && !res.ok) return;
   lastScopes = { token: session.token!, scopes: header === null ? null : header.split(",").map((s) => s.trim()).filter(Boolean) };
 }
 
@@ -127,8 +133,7 @@ export async function gqlPartial<T>(op: Operation, variables: Record<string, unk
     body: JSON.stringify({ query: gqlDocument(op), variables }),
     signal: opts.signal,
   });
-  recordRateLimit(res.headers);
-  recordScopes(session, res.headers);
+  recordResponse(session, res);
   if (!res.ok) {
     recordCost(session, res.headers, "graphql", op.name, { points: 1, estimated: true });
     throw await failure(res, `run GraphQL ${op.name}`, session);
@@ -193,13 +198,12 @@ export async function restRaw<T>(path: string, opts: RestOptions = {}): Promise<
     // Always revalidate with the server; 304 responses are free against the rate limit.
     cache: method === "GET" && !opts.etag ? "no-cache" : "no-store",
   });
-  recordRateLimit(res.headers);
+  recordResponse(session, res);
   // GitHub doesn't count unchanged (304) responses or reading the rate limit. A GET the browser
   // revalidated from its cache shows as 200, so its point is estimated.
   const free = res.status === 304 || url === `${API_BASE}/rate_limit`;
   const estimated = !free && method === "GET" && !opts.etag;
   recordCost(session, res.headers, "core", restOperationName(method, url), { points: free ? 0 : 1, free, estimated });
-  if (res.status !== 304) recordScopes(session, res.headers);
   if (!res.ok && !(opts.etag && res.status === 304)) throw await failure(res, `${method} ${path}`, session);
   let data: unknown;
   if (opts.text) data = await res.text();
