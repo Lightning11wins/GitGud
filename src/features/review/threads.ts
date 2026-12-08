@@ -44,27 +44,32 @@ const THREAD_COMMENTS_QUERY = gqlQuery("ReviewThreadComments", "$id: ID!, $after
   `);
 
 type ThreadsData = {
-  repository: { pullRequest: { reviewThreads: { pageInfo: PageInfo; nodes: ReviewThread[] } } };
+  repository: { pullRequest: { reviewThreads: { pageInfo: PageInfo; nodes: (ReviewThread | null)[] } } };
 };
-type CommentsData = { node: { comments: { pageInfo: PageInfo; nodes: ReviewComment[] } } };
+type CommentsData = { node: { comments: { pageInfo: PageInfo; nodes: ReviewComment[] } } | null };
 
 /** Every review thread on a PR, with every comment in each thread. */
 export async function fetchReviewThreads(owner: string, repo: string, number: number): Promise<ReviewThread[]> {
   const threads = await gqlAll(async (after) => {
     const d = await gql<ThreadsData>(THREADS_QUERY, { owner, repo, number, after });
-    return d.repository.pullRequest.reviewThreads;
+    const page = d.repository.pullRequest.reviewThreads;
+    return { ...page, nodes: page.nodes.filter((t): t is ReviewThread => !!t) };
   });
+  // Threads deleted between the list and their comments' pages.
+  const deleted = new Set<string>();
   await Promise.all(
     threads
       .filter((t) => t.comments.totalCount > t.comments.nodes.length)
       .map(async (t) => {
         t.comments.nodes = await gqlAll(async (after) => {
           const d = await gql<CommentsData>(THREAD_COMMENTS_QUERY, { id: t.id, after });
-          return d.node.comments;
+          if (d.node) return d.node.comments;
+          deleted.add(t.id);
+          return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
         });
       }),
   );
-  return threads;
+  return threads.filter((t) => !deleted.has(t.id));
 }
 
 export function prefetchReviewThreads(owner: string, repo: string, number: number) {
