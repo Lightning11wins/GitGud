@@ -15,8 +15,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { describe, expect, it, vi } from "vitest";
-import { speculate } from "./prefetch";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HOVER_DELAY_MS, installLinkPrefetch, registerPrefetcher, speculate } from "./prefetch";
 
 describe("speculate", () => {
   it("keeps running background loads after one throws before returning a promise", async () => {
@@ -31,5 +31,29 @@ describe("speculate", () => {
     const next = vi.fn(async () => {});
     speculate("issue:acme/app#2", next, { lane: "background" });
     await vi.waitFor(() => expect(next).toHaveBeenCalled());
+  });
+});
+
+describe("installLinkPrefetch", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("prefetches a link hovered again after the pointer left the page", async () => {
+    vi.useFakeTimers();
+    const load = vi.fn(async () => {});
+    registerPrefetcher("issue", load);
+    installLinkPrefetch();
+    const link = document.createElement("a");
+    link.href = "/acme/app/issues/7";
+    document.body.append(link);
+    const hover = () => link.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+
+    hover();
+    await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);
+    expect(load).toHaveBeenCalledTimes(1);
+    document.documentElement.dispatchEvent(new PointerEvent("pointerleave"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    hover();
+    await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

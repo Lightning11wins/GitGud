@@ -71,6 +71,7 @@ export function canSpeculate(resource: Resource = "graphql"): boolean {
 export function speculate(key: string, run: () => Promise<unknown>, opts: { resource?: Resource; lane?: Lane } = {}) {
   const { resource = "graphql", lane = pathLane } = opts;
   const now = Date.now();
+  for (const [k, at] of recent) if (at <= now - REPEAT_MS) recent.delete(k);
   if ((recent.get(key) ?? 0) > now - REPEAT_MS) {
     if (lane === "press") promote(key);
     return;
@@ -167,6 +168,7 @@ export function installLinkPrefetch() {
     if (a) timer = window.setTimeout(() => prefetchPath(a.getAttribute("href")!), HOVER_DELAY_MS);
   };
   document.addEventListener("pointerover", (e) => aim(linkOf(e.target)));
+  document.documentElement.addEventListener("pointerleave", () => aim(null));
   document.addEventListener("focusin", (e) => aim(linkOf(e.target)));
   document.addEventListener("pointerdown", (e) => {
     const a = linkOf(e.target);
