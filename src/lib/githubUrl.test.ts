@@ -93,10 +93,11 @@ describe("isWebUrl", () => {
 });
 
 describe("comparePath", () => {
-  it("encodes branch names that hold URL syntax, keeping their slashes", () => {
+  it("encodes branch names that hold URL syntax, keeping their slashes and fork prefix", () => {
     const path = comparePath("acme", "app", "main", "fix/#12?a=100%");
     expect(path).toBe("/acme/app/compare/main...fix/%2312%3Fa%3D100%25");
     expect(matchRoutes([{ path: ":owner/:repo/compare/*" }], path)?.[0].params["*"]).toBe("main...fix/#12?a=100%");
+    expect(comparePath("acme", "app", "main", "fork:fix/#12")).toBe("/acme/app/compare/main...fork:fix/%2312");
     expect(comparePath("acme", "app")).toBe("/acme/app/compare");
   });
 });

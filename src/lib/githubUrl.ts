@@ -24,7 +24,8 @@ export function repoPath(owner: string, repo: string): string {
 
 /** Path to a repo's compare page for `refs`, each a branch name or `owner:branch`, joined by `...`. */
 export function comparePath(owner: string, repo: string, ...refs: string[]): string {
-  const spec = refs.map((ref) => ref.split("/").map(encodeURIComponent).join("/")).join("...");
+  const encodeRef = (ref: string) => ref.split(":").map((part) => part.split("/").map(encodeURIComponent).join("/")).join(":");
+  const spec = refs.map(encodeRef).join("...");
   return `/${owner}/${repo}/compare${spec ? `/${spec}` : ""}`;
 }
 
