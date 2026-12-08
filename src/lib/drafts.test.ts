@@ -60,6 +60,14 @@ describe("drafts", () => {
     expect(db.get("k")).toBe("ab");
   });
 
+  it("reads text typed moments ago, before it's saved", async () => {
+    db.set("k", "old text");
+    drafts.setSoon("k", "new text");
+    expect(await drafts.get("k")).toBe("new text");
+    drafts.setSoon("k", "");
+    expect(await drafts.get("k")).toBeUndefined();
+  });
+
   it("drops a pending save when the draft is cleared", async () => {
     drafts.setSoon("k", "text");
     await drafts.clear("k");

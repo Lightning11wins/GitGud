@@ -19,8 +19,8 @@ import { createStore, useStore } from "./store";
 
 const draftDb = createIdbStore("gitgud-drafts", "drafts");
 
-/** Debounced writes by key; `set`, `clear`, and `clearAll` cancel them. */
-const pending = new Map<string, ReturnType<typeof setTimeout>>();
+/** Debounced writes by key, with their text; `set`, `clear`, and `clearAll` cancel them. */
+const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; text: string }>();
 
 /** Drafts whose last save failed, with the error, until a later save of the same key succeeds. */
 const failures = createStore<ReadonlyMap<string, Error>>(new Map());
@@ -42,7 +42,7 @@ failures.subscribe(() => {
 });
 
 function cancel(key: string) {
-  clearTimeout(pending.get(key));
+  clearTimeout(pending.get(key)?.timer);
   pending.delete(key);
 }
 
@@ -61,7 +61,12 @@ async function write(key: string, text: string) {
  * `useDraftError` rather than thrown, so callers needn't handle it.
  */
 export const drafts = {
-  get: (key: string) => get<string>(key, draftDb).catch(() => undefined),
+  /** The draft at `key`, including text from a `setSoon` that hasn't been written yet. */
+  get: async (key: string) => {
+    const soon = pending.get(key);
+    if (soon) return soon.text || undefined;
+    return get<string>(key, draftDb).catch(() => undefined);
+  },
   set: (key: string, text: string) => {
     cancel(key);
     return write(key, text);
@@ -69,7 +74,11 @@ export const drafts = {
   /** Saves `text` once typing pauses. The write still happens if the caller unmounts first. */
   setSoon: (key: string, text: string, ms = 250) => {
     cancel(key);
-    pending.set(key, setTimeout(() => void write(key, text), ms));
+    const timer = setTimeout(() => {
+      pending.delete(key);
+      void write(key, text);
+    }, ms);
+    pending.set(key, { timer, text });
   },
   clear: (key: string) => {
     cancel(key);
@@ -77,7 +86,7 @@ export const drafts = {
   },
   /** Erases every draft. Throws when they can't be erased, so another account never sees them. */
   clearAll: async () => {
-    pending.forEach(clearTimeout);
+    pending.forEach((p) => clearTimeout(p.timer));
     pending.clear();
     await clear(draftDb);
     if (failures.get().size) failures.set(new Map());
