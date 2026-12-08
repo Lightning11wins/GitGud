@@ -125,6 +125,13 @@ describe("issue timelines", () => {
     await waitFor(() => expect((c1.reactionGroups as ReactionGroup[]).some((g) => g.content === "EYES" && g.viewerHasReacted)).toBe(true));
     expect(screen.getByText("👀")).toBeTruthy();
   });
+
+  it("shows the timeline at a malformed hash", async () => {
+    const repo = fakeRepo(github());
+    repo.addIssue({ timeline: [comment("C1", "first comment")] });
+    openApp("/acme/app/issues/1#100%");
+    expect(await screen.findByText("first comment")).toBeTruthy();
+  });
 });
 
 describe("prefetched timelines", () => {

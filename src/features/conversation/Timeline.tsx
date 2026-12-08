@@ -204,7 +204,12 @@ function useScrollToHash(rows: Row[], threads: ReviewThread[] | undefined, limit
   const cancelScroll = useRef<() => void>(undefined);
   useEffect(() => {
     if (!hash || done.current === hash) return;
-    const id = decodeURIComponent(hash.slice(1));
+    let id: string;
+    try {
+      id = decodeURIComponent(hash.slice(1));
+    } catch {
+      return; // A malformed hash, like `#100%`, names no anchor.
+    }
     const reviewId = discussionReview(threads, id);
     const index = rows.findIndex((r) => rowHasAnchor(r, id, reviewId));
     if (index >= 0) setLimit((l) => Math.max(l, index + 1));
