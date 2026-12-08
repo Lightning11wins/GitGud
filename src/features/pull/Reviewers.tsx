@@ -104,7 +104,8 @@ const STATE_TITLE: Record<string, string> = {
 export function Reviewers({ pull, owner, repo }: Props) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const editable = canTriage(pull.repository.viewerPermission) && pull.state === "OPEN";
+  // GitHub lets triagers change review requests on closed and merged PRs too.
+  const editable = canTriage(pull.repository.viewerPermission);
   const candidates = useQuery({
     queryKey: reviewerCandidatesKey(owner, repo),
     queryFn: () => fetchReviewerCandidates(owner, repo),
