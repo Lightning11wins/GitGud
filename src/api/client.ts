@@ -242,14 +242,20 @@ export async function restAll<T>(path: string, opts: Omit<RestOptions, "method" 
   return [...items(first.data), ...rest.flat()];
 }
 
-/** Like Promise.all over `inputs.map(fn)` but with at most `limit` in flight. Preserves order. */
+/** Like Promise.all over `inputs.map(fn)` but with at most `limit` in flight. Preserves order. Starts no more inputs once one fails. */
 export async function mapLimit<I, O>(inputs: I[], limit: number, fn: (input: I, index: number) => Promise<O>): Promise<O[]> {
   const out = new Array<O>(inputs.length);
   let next = 0;
+  let failed = false;
   const worker = async () => {
-    while (next < inputs.length) {
+    while (next < inputs.length && !failed) {
       const i = next++;
-      out[i] = await fn(inputs[i], i);
+      try {
+        out[i] = await fn(inputs[i], i);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, inputs.length) }, worker));

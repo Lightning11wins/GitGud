@@ -20,7 +20,7 @@ import { gqlQuery } from "./operation";
 vi.mock("idb-keyval", () => ({ createStore: () => undefined, get: async () => undefined, set: async () => {}, del: async () => {}, clear: async () => {} }));
 
 const { auth } = await import("@/auth/token");
-const { gql, gqlAll, repoRestPath, rest, tokenScopes } = await import("./client");
+const { gql, gqlAll, mapLimit, repoRestPath, rest, tokenScopes } = await import("./client");
 const { clearRateLimits, rateLimits } = await import("./rateLimit");
 
 const signIn = (token: string) => auth.set({ status: "signed-in", token, viewer: null });
@@ -104,5 +104,21 @@ describe("rate limits", () => {
     respond({ "x-ratelimit-resource": "core", "x-ratelimit-remaining": "59", "x-ratelimit-limit": "60", "x-ratelimit-reset": reset }, 401);
     await expect(rest("/user")).rejects.toThrow();
     expect(rateLimits.get().core).toBeUndefined();
+  });
+});
+
+describe("mapLimit", () => {
+  it("starts no more inputs once one fails", async () => {
+    const started: number[] = [];
+    const pages = Array.from({ length: 10 }, (_, i) => i + 2);
+    const fetchPage = async (page: number) => {
+      started.push(page);
+      await new Promise((r) => setTimeout(r, 1));
+      if (page === 2) throw new Error("Failed to GET page 2: Bad credentials");
+      return page;
+    };
+    await expect(mapLimit(pages, 2, fetchPage)).rejects.toThrow("page 2");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(started).toEqual([2, 3]);
   });
 });
