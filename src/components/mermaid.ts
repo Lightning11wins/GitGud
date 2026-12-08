@@ -36,7 +36,13 @@ export function renderMermaid(source: string, dark: boolean): Promise<string> {
   if (svg) return svg;
   // Renders run one at a time because `initialize` sets the theme globally.
   svg = queue.then(async () => {
-    const mermaid = await (lib ??= import("mermaid").then((m) => m.default));
+    const mermaid = await (lib ??= import("mermaid").then(
+      (m) => m.default,
+      (e) => {
+        lib = undefined;
+        throw e;
+      },
+    ));
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
@@ -48,7 +54,7 @@ export function renderMermaid(source: string, dark: boolean): Promise<string> {
     done.set(key, svg);
     return svg;
   });
-  queue = svg.catch(() => {});
+  queue = svg.catch(() => pending.delete(key));
   pending.set(key, svg);
   return svg;
 }
