@@ -22,6 +22,12 @@ export function repoPath(owner: string, repo: string): string {
   return tab === "issues" || tab === "pulls" ? `/${owner}/${repo}/${tab}` : `/${owner}/${repo}`;
 }
 
+/** Path to a repo's compare page for `refs`, each a branch name or `owner:branch`, joined by `...`. */
+export function comparePath(owner: string, repo: string, ...refs: string[]): string {
+  const spec = refs.map((ref) => ref.split("/").map(encodeURIComponent).join("/")).join("...");
+  return `/${owner}/${repo}/compare${spec ? `/${spec}` : ""}`;
+}
+
 /** True for a name GitHub allows for an owner or repo: letters, digits, `_`, `.`, and `-`, but not only dots. */
 export function isValidName(name: string): boolean {
   return /^[\w.-]+$/.test(name) && !/^\.+$/.test(name);

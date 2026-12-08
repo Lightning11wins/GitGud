@@ -25,6 +25,7 @@ import { ReviewSubmitButton } from "@/features/review/ReviewSubmit";
 import { patchPull, refreshPull, updateTitle, type PullMeta } from "./api";
 import { dependencyNumbers, useDependencyBase } from "./dependencies";
 import { BranchName, CopyButton, plural } from "./util";
+import { comparePath } from "@/lib/githubUrl";
 import { tooltip } from "@/lib/tooltip";
 
 interface Props {
@@ -121,7 +122,7 @@ function DependencyDiffButton({ pull, owner, repo }: Props) {
     );
   }
   return (
-    <Link className="btn sm" to={`/${owner}/${repo}/compare/${dep.headRefName}...${pull.headRefName}`} {...tooltip(`Compare with #${dep.number}'s branch, ${dep.headRefName}`)}>
+    <Link className="btn sm" to={comparePath(owner, repo, dep.headRefName, pull.headRefName)} {...tooltip(`Compare with #${dep.number}'s branch, ${dep.headRefName}`)}>
       {label}
     </Link>
   );

@@ -34,6 +34,7 @@ import { CompareFiles } from "@/features/diff/FilesChanged";
 import { DraftSidebar, PickerSection, type DraftMetadata } from "@/features/sidebar/DraftSidebar";
 import { updateSubject } from "@/features/sidebar/data";
 import { drafts } from "@/lib/drafts";
+import { comparePath } from "@/lib/githubUrl";
 import { useStore } from "@/lib/store";
 import { fetchReviewerCandidates, requestReviews, reviewerCandidatesKey, type Candidate, type PullCommit } from "./api";
 import { CommitList } from "./CommitsTab";
@@ -178,8 +179,7 @@ export function ComparePage({ head: headProp }: { head?: string } = {}) {
 
   const go = (nextBase: string | undefined, nextHead: string | undefined) => {
     const b = nextBase ?? base;
-    if (!nextHead) navigate(`/${owner}/${repo}/compare${b ? `/${b}` : ""}`, { replace: true });
-    else navigate(`/${owner}/${repo}/compare/${b}...${nextHead}`, { replace: true });
+    navigate(comparePath(owner, repo, ...[b, nextHead].filter((ref): ref is string => !!ref)), { replace: true });
   };
 
   const data = cmp.data;
@@ -202,7 +202,7 @@ export function ComparePage({ head: headProp }: { head?: string } = {}) {
         {parsed.foreign && (
           <div className="flash warn">
             Comparing across forks isn't supported here.{" "}
-            <a href={`https://github.com/${owner}/${repo}/compare/${headProp ?? spec}`} target="_blank" rel="noopener noreferrer">
+            <a href={`https://github.com${comparePath(owner, repo, ...(headProp ?? spec).split("..."))}`} target="_blank" rel="noopener noreferrer">
               Open this comparison on GitHub
             </a>
             .

@@ -21,6 +21,7 @@ import { gql, repoRestPath, rest } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { auth } from "@/auth/token";
+import { comparePath } from "@/lib/githubUrl";
 import { useStore } from "@/lib/store";
 import { minuteTick } from "@/lib/time";
 import { RelativeTime } from "@/components/RelativeTime";
@@ -103,7 +104,7 @@ export function RecentPushes({ owner, repo }: { owner: string; repo: string }) {
           <span className="grow">
             <strong>{p.branch}</strong> had recent pushes <RelativeTime date={p.date} />
           </span>
-          <Link className="btn sm primary" to={`/${owner}/${repo}/compare/${data!.defaultBranch}...${p.branch}`}>
+          <Link className="btn sm primary" to={comparePath(owner, repo, data!.defaultBranch, p.branch)}>
             Compare &amp; pull request
           </Link>
         </div>
