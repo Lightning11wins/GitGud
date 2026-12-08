@@ -219,11 +219,11 @@ export function ignoreWhitespace(hunks: Hunk[], context = 3): Hunk[] {
     }
     matchWhitespace(lines, dels, adds);
 
-    // Old and new line numbers at each line, counting from the hunk start.
+    // Old and new line numbers at each line, counting from the hunk start. A header gives a side with no lines as the line before it.
     const oldAt: number[] = [];
     const newAt: number[] = [];
-    let o = h.oldStart;
-    let n = h.newStart;
+    let o = h.oldLines ? h.oldStart : h.oldStart + 1;
+    let n = h.newLines ? h.newStart : h.newStart + 1;
     for (const l of lines) {
       oldAt.push(o);
       newAt.push(n);

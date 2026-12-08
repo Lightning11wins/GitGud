@@ -162,6 +162,15 @@ describe("ignoreWhitespace", () => {
     expect(changed).toEqual([{ type: "+", text: "", old: 0, new: 2 }]);
   });
 
+  it("keeps the headers of added and deleted files", () => {
+    const file = lines(4, (i) => `const v${i} = ${i};`);
+    const added = parsePatch(ghPatch("", text(file)));
+    const deleted = parsePatch(ghPatch(text(file), ""));
+    expect(added[0]).toMatchObject({ oldStart: 0, oldLines: 0, newStart: 1, newLines: 4 });
+    expect(ignoreWhitespace(added)).toBe(added);
+    expect(ignoreWhitespace(deleted)).toBe(deleted);
+  });
+
   it("returns nothing for a file with only whitespace changes", () => {
     const oldL = lines(10, (i) => `w${i}`);
     expect(ignoreWhitespace(parsePatch(ghPatch(text(oldL), text(oldL.map((l) => l + " ")))))).toEqual([]);
