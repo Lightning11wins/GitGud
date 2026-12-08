@@ -19,6 +19,7 @@ import { useState } from "react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Popover } from "@/components/Popover";
 import { Composer } from "@/features/composer/Composer";
+import { tooltip } from "@/lib/tooltip";
 import { discardPendingReview, submitReview, usePendingState, type ReviewEvent } from "./pending";
 import "./review.css";
 
@@ -31,7 +32,7 @@ export interface ReviewSubmitButtonProps {
 
 /** "Review changes" button, or "Finish your review" with a count while a pending review exists. */
 export function ReviewSubmitButton({ owner, repo, number, pullId }: ReviewSubmitButtonProps) {
-  const { data: state } = usePendingState(owner, repo, number);
+  const { data: state, error } = usePendingState(owner, repo, number);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const review = state?.review ?? null;
   const count = review?.comments.totalCount ?? 0;
@@ -41,6 +42,9 @@ export function ReviewSubmitButton({ owner, repo, number, pullId }: ReviewSubmit
       <button
         className={`btn sm review-submit-btn${review ? " primary" : ""}`}
         aria-expanded={!!anchor}
+        // The form submits into the pending review, so it waits until that's known.
+        disabled={!state}
+        {...tooltip(state ? null : error ? `Failed to load your pending review on #${number}` : "Loading your pending review")}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
       >
         {review ? "Finish your review" : "Review changes"}
