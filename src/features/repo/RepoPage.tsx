@@ -28,7 +28,7 @@ import { FilterInput } from "./FilterInput";
 import { DEFAULT_SORT, ListFilters } from "./ListFilters";
 import { RecentPushes } from "./RecentPushes";
 import { SubjectList } from "./SubjectList";
-import { baseQuery, buildSearch, getSort, getState, prefetchSearchList, setState, useSearchList, type StateFilter } from "./searchList";
+import { baseQuery, buildSearch, getSort, getState, prefetchSearchList, searchGroup, setState, useSearchList, type StateFilter } from "./searchList";
 import "./repo.css";
 import { useTitle } from "@/lib/useTitle";
 import { tooltip } from "@/lib/tooltip";
@@ -56,7 +56,7 @@ interface RepoCounts {
 }
 
 async function fetchCounts(owner: string, name: string, base: string): Promise<RepoCounts> {
-  const scope = (kind: string, state: string) => `repo:${owner}/${name} ${base} is:${kind} is:${state}`.replace(/\s+/g, " ");
+  const scope = (kind: string, state: string) => `repo:${owner}/${name} ${searchGroup(base)} is:${kind} is:${state}`.replace(/\s+/g, " ");
   const data = await gql<{
     repository: { nameWithOwner: string; description: string | null; isPrivate: boolean };
     iOpen: { issueCount: number };

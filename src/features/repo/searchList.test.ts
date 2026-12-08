@@ -144,6 +144,15 @@ describe("state", () => {
     expect(baseQuery("state:closed is:merged author:me")).toBe("author:me");
   });
 
+  it("keeps OR in the user's text from escaping the repo and kind", () => {
+    expect(buildSearch("label:bug OR label:docs sort:created-asc", { repo: "cli/cli", kind: "issue", defaultSort: "created-desc" })).toBe(
+      "repo:cli/cli (label:bug OR label:docs) sort:created-asc is:issue",
+    );
+    expect(buildSearch("is:open label:bug OR label:docs", { repo: "cli/cli", defaultSort: "created-desc" })).toBe(
+      "repo:cli/cli (is:open label:bug OR label:docs) (is:issue OR is:pr) sort:created-desc",
+    );
+  });
+
   it("keeps state: queries consistent between the mixed list and a kind's list", () => {
     const q = "state:open label:enhancement";
     expect(buildSearch(q, { repo: "cli/cli", defaultSort: "created-desc" })).toBe("repo:cli/cli state:open label:enhancement (is:issue OR is:pr) sort:created-desc");

@@ -20,7 +20,10 @@ import { keys } from "@/api/keys";
 import type { OwnerData } from "@/features/owner/ownerData";
 import type { ListData, ListItem } from "@/features/repo/searchList";
 import { updateSettings } from "@/lib/settings";
-import { cachedHits, jumpRows, type JumpHits } from "./jumpResults";
+import { cachedHits, jumpRows, searchJump, type JumpHits } from "./jumpResults";
+
+const gqlPartial = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ data: {}, errors: [] })));
+vi.mock("@/api/client", async (importOriginal) => ({ ...(await importOriginal<object>()), gqlPartial }));
 
 vi.stubGlobal("location", { origin: "http://localhost" });
 
@@ -117,5 +120,12 @@ describe("cachedHits", () => {
       ],
       subjects: [{ repo: "cli/cli", number: 7, title: "Add search", isPull: true, state: "OPEN", stateReason: undefined, isDraft: true }],
     });
+  });
+});
+
+describe("searchJump", () => {
+  it("keeps OR in typed text inside the current repo", async () => {
+    await searchJump("label:bug OR label:docs", repo);
+    expect((gqlPartial.mock.calls[0][1] as { subjects: string }).subjects).toBe("repo:cli/cli (is:issue OR is:pr) (label:bug OR label:docs) in:title");
   });
 });

@@ -396,11 +396,21 @@ export interface SearchScope {
 
 /** The search string sent to GitHub: scope, issue/PR kind and default sort added to the user's text. */
 export function buildSearch(q: string, { repo, kind, defaultSort }: SearchScope): string {
-  const parts = [repo ? `repo:${repo}` : "", q.trim()];
+  const parts = [repo ? `repo:${repo}` : "", searchGroup(q)];
   if (kind) parts.push(`is:${kind}`);
   else if (!KIND_TOKEN.test(q)) parts.push("(is:issue OR is:pr)");
   if (!/(^|\s)sort:/i.test(q)) parts.push(`sort:${defaultSort}`);
   return parts.filter(Boolean).join(" ");
+}
+
+/**
+ * The user's search text as one term of a larger search. Text that joins terms with OR is
+ * parenthesized, so the OR can't take the other terms with it; its `sort:` stays outside.
+ */
+export function searchGroup(q: string): string {
+  if (!/(^|[\s)])OR(?=[\s(]|$)/i.test(q)) return q.trim();
+  const sort = /(?:^|\s)(sort:\S+)/i.exec(q)?.[1];
+  return [`(${stripToken(q, SORT_TOKEN)})`, sort].filter(Boolean).join(" ");
 }
 
 /** Removes every whitespace-delimited token of `q` matching the regex source `pattern`. */

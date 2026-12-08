@@ -19,7 +19,7 @@ import { gqlPartial } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import type { IssueStateReason } from "@/api/types";
 import type { OwnerData } from "@/features/owner/ownerData";
-import type { ListData } from "@/features/repo/searchList";
+import { searchGroup, type ListData } from "@/features/repo/searchList";
 import { repoPath, toAppPath } from "@/lib/githubUrl";
 
 export interface RepoRef {
@@ -194,7 +194,7 @@ export async function searchJump(text: string, repo: RepoRef | null): Promise<Ju
     repos: slash < 0 ? `${t} in:name` : `user:${t.slice(0, slash)} ${t.slice(slash + 1)} in:name`,
     owners: t,
     withOwners: slash < 0,
-    subjects: repo ? `repo:${repo.owner}/${repo.repo} (is:issue OR is:pr) ${t} in:title` : "",
+    subjects: repo ? `repo:${repo.owner}/${repo.repo} (is:issue OR is:pr) ${searchGroup(t)} in:title` : "",
     inRepo: !!repo,
   });
   const nodes = <T>(c: Nodes<T>) => (c?.nodes ?? []).filter((n): n is T => !!n);
