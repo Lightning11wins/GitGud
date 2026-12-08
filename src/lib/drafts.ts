@@ -46,13 +46,20 @@ function cancel(key: string) {
   pending.delete(key);
 }
 
+/** The latest write to each key; an older write's outcome doesn't change its reported failure. */
+const latestWrite = new Map<string, number>();
+let writeCount = 0;
+
 async function write(key: string, text: string) {
+  const id = ++writeCount;
+  latestWrite.set(key, id);
+  let error: Error | undefined;
   try {
     await (text ? set(key, text, draftDb) : del(key, draftDb));
-    setFailure(key, undefined);
   } catch (e) {
-    setFailure(key, new Error(`Failed to save your draft: ${e instanceof Error ? e.message : String(e)}`, { cause: e }));
+    error = new Error(`Failed to save your draft: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
+  if (latestWrite.get(key) === id) setFailure(key, error);
 }
 
 /**
@@ -88,6 +95,7 @@ export const drafts = {
   clearAll: async () => {
     pending.forEach((p) => clearTimeout(p.timer));
     pending.clear();
+    latestWrite.clear();
     await clear(draftDb);
     if (failures.get().size) failures.set(new Map());
   },

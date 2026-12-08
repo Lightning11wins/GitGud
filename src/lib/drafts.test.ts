@@ -20,8 +20,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = new Map<string, unknown>();
 let failWrites = false;
+/** While set, writes started now wait for it, so a test can finish them out of order. */
+let holdWrites: Promise<void> | undefined;
 const write = (fn: () => void) => async () => {
-  if (failWrites) throw new Error("quota exceeded");
+  const fail = failWrites;
+  const hold = holdWrites;
+  if (hold) await hold;
+  if (fail) throw new Error("quota exceeded");
   fn();
 };
 vi.mock("idb-keyval", () => ({
@@ -45,6 +50,7 @@ describe("drafts", () => {
   beforeEach(() => {
     db.clear();
     failWrites = false;
+    holdWrites = undefined;
     vi.useFakeTimers();
   });
   afterEach(async () => {
@@ -91,6 +97,34 @@ describe("drafts", () => {
     expect(leaveAsks()).toBe(true);
     failWrites = false;
     await act(() => drafts.set("k", "text"));
+    expect(result.current).toBeUndefined();
+    expect(leaveAsks()).toBe(false);
+  });
+
+  it("ignores an older save that fails after a newer clear succeeds", async () => {
+    let release!: () => void;
+    holdWrites = new Promise((r) => (release = r));
+    failWrites = true;
+    const slow = drafts.set("k", "text");
+    holdWrites = undefined;
+    failWrites = false;
+    await drafts.clear("k");
+    release();
+    await slow;
+    expect(leaveAsks()).toBe(false);
+  });
+
+  it("ignores an older save that fails after clearAll", async () => {
+    const { result } = renderHook(() => useDraftError("k"));
+    let release!: () => void;
+    holdWrites = new Promise((r) => (release = r));
+    failWrites = true;
+    const slow = drafts.set("k", "text");
+    holdWrites = undefined;
+    failWrites = false;
+    await drafts.clearAll();
+    release();
+    await act(() => slow);
     expect(result.current).toBeUndefined();
     expect(leaveAsks()).toBe(false);
   });
