@@ -47,6 +47,11 @@ describe("restOperationName", () => {
     expect(restOperationName("GET", "/repos/cli/cli/activity?per_page=100")).toBe("GET /repos/{owner}/{repo}/activity");
     expect(restOperationName("GET", "https://api.github.com/user")).toBe("GET /user");
   });
+
+  it("names paths whose segments match Object members", async () => {
+    const { restOperationName } = await openTab();
+    expect(restOperationName("GET", "/repos/cli/cli/git/ref/heads/constructor/x")).toBe("GET /repos/{owner}/{repo}/git/ref/heads/constructor/x");
+  });
 });
 
 describe("usage", () => {
@@ -78,6 +83,16 @@ describe("usage", () => {
     expect(second.usageEntries("octocat")).toEqual([]);
     vi.advanceTimersByTime(1000);
     expect(Object.keys(localStorage)).toEqual([]);
+  });
+
+  it("shows this tab's usage when storage is blocked", async () => {
+    const tab = await openTab();
+    tab.recordUsage("octocat", "graphql", "PullMeta", { points: 2 });
+    const blocked = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+    vi.stubGlobal("localStorage", { get length() { return blocked(); }, key: blocked, getItem: blocked, setItem: blocked, removeItem: blocked });
+    expect(tab.usageEntries("octocat").map((e) => e.points)).toEqual([2]);
   });
 
   it("forgets usage after 24 hours", async () => {

@@ -112,9 +112,13 @@ export function usageEntries(login: string): UsageEntry[] {
   const cutoff = Date.now() - KEEP_MS;
   const ownKey = keyFor(login, tabId);
   const ledgers = [own.get(login) ?? {}];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith(`${PREFIX}${login}:`) && key !== ownKey) ledgers.push(readLedger(key));
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(`${PREFIX}${login}:`) && key !== ownKey) ledgers.push(readLedger(key));
+    }
+  } catch {
+    // Storage blocked; other tabs' usage is unknown.
   }
   const entries: UsageEntry[] = [];
   for (const ledger of ledgers) {
@@ -181,14 +185,14 @@ globalThis.addEventListener?.("storage", (e: StorageEvent) => {
 });
 
 /** Path parameters in REST paths, by the segment before them. `*` takes the rest of the path. */
-const PATH_PARAMS: Record<string, string> = { pulls: "{number}", issues: "{number}", commits: "{ref}", compare: "{basehead}", contents: "*{path}" };
+const PATH_PARAMS = new Map(Object.entries({ pulls: "{number}", issues: "{number}", commits: "{ref}", compare: "{basehead}", contents: "*{path}" }));
 
 /** A REST request's method and path template, like `GET /repos/{owner}/{repo}/pulls/{number}/files`. */
 export function restOperationName(method: string, path: string): string {
   const segments = path.replace(/^https:\/\/api\.github\.com/, "").replace(/[?#].*/, "").split("/");
   if (segments[1] === "repos" && segments.length > 3) segments.splice(2, 2, "{owner}", "{repo}");
   for (let i = 4; i < segments.length - 1; i++) {
-    const param = PATH_PARAMS[segments[i]];
+    const param = PATH_PARAMS.get(segments[i]);
     if (!param) continue;
     if (param.startsWith("*")) {
       segments.splice(i + 1, segments.length, param.slice(1));
