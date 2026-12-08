@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { openApp, useFakeGitHub } from "./app";
 import { fakeRepo } from "./world";
@@ -55,4 +55,16 @@ describe("issue fields", () => {
     expect((await screen.findByRole("button", { name: "Edit Due" })).textContent).toBe("Mar 14, 2026");
   });
 
+  it("reports a number it can't read instead of clearing the field", async () => {
+    const { repo, sent } = repoWithFields();
+    repo.addIssue({ fieldValues: [{ __typename: "IssueFieldNumberValue", field: { id: "F_estimate" }, value: 3 }] });
+    openApp("/acme/app/issues/1");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Estimate" }));
+    // Browsers report unreadable text in a number input as empty, which would clear the field.
+    const input = screen.getByRole("textbox", { name: "Estimate" });
+    fireEvent.change(input, { target: { value: "12e" } });
+    fireEvent.blur(input);
+    expect((await screen.findByRole("alert")).textContent).toContain('Failed to set Estimate: "12e" is not a number');
+    expect(sent).toEqual([]);
+  });
 });

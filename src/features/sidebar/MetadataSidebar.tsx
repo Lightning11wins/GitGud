@@ -458,7 +458,7 @@ function IssueFields({ subject, owner, repo, onError }: { subject: SubjectMeta &
     if (field.dataType === "DATE") return set(field, { fieldId: field.id, dateValue: t });
     if (field.dataType === "TEXT") return set(field, { fieldId: field.id, textValue: t });
     const n = Number(t);
-    if (Number.isNaN(n)) return onError(new Error(`Failed to set ${field.name}: "${t}" is not a number`));
+    if (!Number.isFinite(n)) return onError(new Error(`Failed to set ${field.name}: "${t}" is not a number`));
     set(field, { fieldId: field.id, numberValue: n });
   };
 
@@ -481,7 +481,8 @@ function IssueFields({ subject, owner, repo, onError }: { subject: SubjectMeta &
               ) : editing?.id === f.id ? (
                 <input
                   className="input sm sidebar-field-input"
-                  type={f.dataType === "DATE" ? "date" : f.dataType === "NUMBER" ? "number" : "text"}
+                  type={f.dataType === "DATE" ? "date" : "text"}
+                  inputMode={f.dataType === "NUMBER" ? "decimal" : undefined}
                   aria-label={f.name}
                   autoFocus
                   defaultValue={editing.start}
