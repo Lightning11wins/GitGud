@@ -15,8 +15,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { act, screen, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
+import { queryClient } from "@/api/queryClient";
+import { useSearchList } from "@/features/repo/searchList";
 import { navigate, openApp, useFakeGitHub } from "./app";
 import { fakeRepo } from "./world";
 
@@ -49,5 +53,29 @@ describe("repo list search", () => {
     await navigate("/acme/app?q=is%3Aopen+label%3Abug");
     expect(screen.getByText("Crash on start")).toBeTruthy();
     expect(screen.queryByText("Typo in docs")).toBeNull();
+  });
+});
+
+describe("useSearchList", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+
+  it("loads more of a new search while the previous one is still loading more", async () => {
+    const repo = fakeRepo(github());
+    for (let i = 0; i < 60; i++) repo.addIssue({ title: `Issue ${i}` });
+    const all = "repo:acme/app is:open";
+    const issues = "repo:acme/app is:open is:issue";
+    const { result, rerender } = renderHook(({ q }) => useSearchList(["repo-list", "acme", "app", q], q), { wrapper, initialProps: { q: all } });
+    await waitFor(() => expect(result.current.data?.hasNextPage).toBe(true));
+    rerender({ q: issues });
+    await waitFor(() => expect(result.current.data?.hasNextPage).toBe(true));
+    rerender({ q: all });
+    const release = github().hold("SearchList");
+    act(() => void result.current.loadMore());
+    expect(result.current.loadingMore).toBe(true);
+    rerender({ q: issues });
+    expect(result.current.loadingMore).toBe(false);
+    act(() => void result.current.loadMore());
+    expect(github().calls("SearchList").filter((c) => c.vars.after).map((c) => c.vars.q)).toEqual([all, issues]);
+    await act(async () => release());
   });
 });

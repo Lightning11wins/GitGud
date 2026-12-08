@@ -319,9 +319,10 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
   const qc = useQueryClient();
   const keyRef = useRef(queryKey);
   keyRef.current = queryKey;
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<unknown>(null);
-  const inFlight = useRef(false);
+  const id = hashKey(queryKey);
+  // The last `loadMore`'s list and state. Other lists show it neither as loading nor as failed.
+  const [more, setMore] = useState<{ id: string; loading: boolean; error: unknown }>({ id, loading: false, error: null });
+  const inFlight = useRef(new Set<string>());
   const withChecks = hasPulls(search);
   const order = sortKey(getSort(search));
   const borrow = () => {
@@ -345,33 +346,29 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
     placeholderData: () => borrow()?.checks,
   });
 
-  useEffect(() => setMoreError(null), [search]);
-
   const loadMore = useCallback(async () => {
-    const key = keyRef.current;
-    const data = qc.getQueryData<ListData>(key);
-    if (!data || !data.hasNextPage || inFlight.current) return;
-    inFlight.current = true;
-    setLoadingMore(true);
+    const data = qc.getQueryData<ListData>(queryKey);
+    if (!data || !data.hasNextPage || inFlight.current.has(id)) return;
+    inFlight.current.add(id);
+    setMore({ id, loading: true, error: null });
     if (withChecks) {
       fetchChecksPage(search, data.endCursor).then(
-        (page) => qc.setQueryData<ListChecks>(keys.listChecks(key), (cur) => ({ ...cur, ...toChecks(page.items) })),
+        (page) => qc.setQueryData<ListChecks>(keys.listChecks(queryKey), (cur) => ({ ...cur, ...toChecks(page.items) })),
         () => {},
       );
     }
     try {
       const page = await fetchPage(search, data.endCursor);
-      qc.setQueryData<ListData>(key, (cur) =>
+      qc.setQueryData<ListData>(queryKey, (cur) =>
         cur ? { ...page, items: appendUnique(cur.items, page.items) } : cur,
       );
-      setMoreError(null);
+      setMore((m) => (m.id === id ? { id, loading: false, error: null } : m));
     } catch (e) {
-      setMoreError(e);
+      setMore((m) => (m.id === id ? { id, loading: false, error: e } : m));
     } finally {
-      inFlight.current = false;
-      setLoadingMore(false);
+      inFlight.current.delete(id);
     }
-  }, [qc, search, withChecks]);
+  }, [qc, id, search, withChecks]);
 
   const fetchedAt = query.isFetchedAfterMount && !query.isFetching && !query.isPlaceholderData ? query.dataUpdatedAt : 0;
   useEffect(() => {
@@ -385,6 +382,8 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
     if (fresher && fresher.updatedAt > query.dataUpdatedAt) data = overlay(fresher.data, data, order);
   }
 
+  const loadingMore = more.id === id && more.loading;
+  const moreError = more.id === id ? more.error : null;
   return { ...query, data, checks: checks.data, loadMore, loadingMore, moreError };
 }
 
