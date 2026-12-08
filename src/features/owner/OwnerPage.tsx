@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useDeferredValue, useMemo, useRef, type CSSProperties } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { RepoForkedIcon, RepoIcon, SearchIcon } from "@primer/octicons-react";
@@ -23,6 +23,7 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { RelativeTime } from "@/components/RelativeTime";
 import { Spinner } from "@/components/Spinner";
 import { useOwner, type OwnerRepo } from "./ownerData";
+import { useDocumentTop } from "@/lib/useDocumentTop";
 import { usePrinting } from "@/lib/usePrinting";
 import { repoPath } from "@/lib/githubUrl";
 import { useTitle } from "@/lib/useTitle";
@@ -49,11 +50,7 @@ export function OwnerPage() {
   }, [data?.repos, deferred]);
 
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [margin, setMargin] = useState(0);
-  useLayoutEffect(() => {
-    const top = (bodyRef.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
-    if (Math.abs(top - margin) > 0.5) setMargin(top);
-  });
+  const margin = useDocumentTop(bodyRef);
   const virtualizer = useWindowVirtualizer({ count: repos.length, estimateSize: () => ROW_HEIGHT, overscan: OVERSCAN, scrollMargin: margin });
   const printing = usePrinting();
 

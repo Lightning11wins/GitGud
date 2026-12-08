@@ -14,13 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { SearchIcon } from "@primer/octicons-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Spinner } from "@/components/Spinner";
 import { useHotkey } from "@/lib/hotkeys";
+import { useDocumentTop } from "@/lib/useDocumentTop";
 import { usePrinting } from "@/lib/usePrinting";
 import { ListRow, ROW_HEIGHT, itemPath } from "./ListRow";
 import type { ListChecks, ListData } from "./searchList";
@@ -60,15 +61,10 @@ export function SubjectList(props: SubjectListProps) {
   const items = data?.items ?? [];
   const navigate = useNavigate();
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [margin, setMargin] = useState(0);
+  const margin = useDocumentTop(bodyRef);
   const [selection, setSelection] = useState({ search, index: -1 });
   const active = selection.search === search ? selection.index : -1;
   const printing = usePrinting();
-
-  useLayoutEffect(() => {
-    const top = (bodyRef.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
-    if (Math.abs(top - margin) > 0.5) setMargin(top);
-  });
 
   const hasMore = !!data?.hasNextPage;
   const count = items.length + (hasMore ? 1 : 0);
