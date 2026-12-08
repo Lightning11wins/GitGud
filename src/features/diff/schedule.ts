@@ -38,7 +38,8 @@ const near = new Set<Element>();
 const nearListeners = new Map<Element, Set<() => void>>();
 let io: IntersectionObserver | null = null;
 let lastScroll = 0;
-let idleHandle: number | null = null;
+/** The pending idle callback, or the timer waiting out a scroll. */
+let wakeHandle: number | null = null;
 /**
  * Idle grants not yet rendered. The next batch waits for these: input interrupts transition renders, so batches
  * granted meanwhile would pile up until React expires them and renders all at once, freezing the page.
@@ -46,7 +47,7 @@ let idleHandle: number | null = null;
 let inFlight = 0;
 
 const ric: (cb: (d: { timeRemaining: () => number }) => void) => number =
-  typeof requestIdleCallback === "function" ? (cb) => requestIdleCallback(cb, { timeout: 500 }) : (cb) => window.setTimeout(() => cb({ timeRemaining: () => 8 }), 32);
+  typeof requestIdleCallback === "function" ? (cb) => requestIdleCallback(cb) : (cb) => window.setTimeout(() => cb({ timeRemaining: () => 8 }), 32);
 
 function observer(): IntersectionObserver {
   if (io) return io;
@@ -102,9 +103,17 @@ function remove(t: Task) {
 }
 
 function pump() {
-  if (idleHandle !== null || inFlight || !tasks.size) return;
-  idleHandle = ric((deadline) => {
-    idleHandle = null;
+  if (wakeHandle !== null || inFlight || !tasks.size) return;
+  const quiet = lastScroll + SCROLL_QUIET_MS - performance.now();
+  if (quiet > 0) {
+    wakeHandle = window.setTimeout(() => {
+      wakeHandle = null;
+      pump();
+    }, quiet);
+    return;
+  }
+  wakeHandle = ric((deadline) => {
+    wakeHandle = null;
     if (performance.now() - lastScroll < SCROLL_QUIET_MS) return pump();
     let budget = IDLE_BUDGET_ROWS;
     for (const t of tasks) {
