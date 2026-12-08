@@ -169,7 +169,8 @@ export function ListFilters({ owner, repo, kind, q, setQ, sort, items }: ListFil
             )
           }
           multiple
-          emptyText={labels.error ? "Failed to load labels" : "No labels"}
+          error={labels.error ? "Failed to load labels" : undefined}
+          emptyText="No labels"
         />
       )}
       {menu?.which === "milestone" && (
@@ -185,7 +186,8 @@ export function ListFilters({ owner, repo, kind, q, setQ, sort, items }: ListFil
               {m.dueOn && <span className="muted">Due {new Date(m.dueOn).toLocaleDateString()}</span>}
             </span>
           )}
-          emptyText={milestones.error ? "Failed to load milestones" : "No open milestones"}
+          error={milestones.error ? "Failed to load milestones" : undefined}
+          emptyText="No open milestones"
         />
       )}
       {menu?.which === "assignee" && (
@@ -202,7 +204,7 @@ export function ListFilters({ owner, repo, kind, q, setQ, sort, items }: ListFil
               {u.name && <span className="muted truncate">{u.name}</span>}
             </>
           )}
-          emptyText={assignable.error ? "Failed to load assignable users" : "No matches"}
+          error={assignable.error ? "Failed to load assignable users" : undefined}
         />
       )}
       {menu?.which === "type" && (
@@ -218,7 +220,8 @@ export function ListFilters({ owner, repo, kind, q, setQ, sort, items }: ListFil
               {t.description && <span className="muted truncate">{t.description}</span>}
             </span>
           )}
-          emptyText={types.error ? "Failed to load issue types" : "This repository has no issue types"}
+          error={types.error ? "Failed to load issue types" : undefined}
+          emptyText="This repository has no issue types"
         />
       )}
       {menu?.which === "review" && (

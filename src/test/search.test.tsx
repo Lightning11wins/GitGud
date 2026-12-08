@@ -101,3 +101,15 @@ describe("useSearchList", () => {
     await act(async () => release());
   });
 });
+
+describe("list filters", () => {
+  it("says when a filter's options fail to load", async () => {
+    fakeRepo(github());
+    github().gql("RepoLabels", () => {
+      throw new Error("Resource not accessible by integration");
+    });
+    openApp("/acme/app");
+    fireEvent.click(await screen.findByRole("button", { name: "Labels" }));
+    expect(await screen.findByText("Failed to load labels")).toBeTruthy();
+  });
+});

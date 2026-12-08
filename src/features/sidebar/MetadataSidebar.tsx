@@ -259,6 +259,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           anchor={menu.anchor}
           title="Assign up to 10 people"
           items={assignable.data ? mergeSelected(assignable.data, assignees, (u) => u.login) : undefined}
+          error={assignable.error ? "Failed to load assignable users" : undefined}
           getKey={(u) => u.id}
           getText={(u) => `${u.login} ${u.name ?? ""}`}
           renderItem={(u) => (
@@ -282,6 +283,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           anchor={menu.anchor}
           title="Apply labels"
           items={labels.data}
+          error={labels.error ? "Failed to load labels" : undefined}
           getKey={(l) => l.id}
           getText={(l) => `${l.name} ${l.description ?? ""}`}
           renderItem={(l) => (
@@ -307,6 +309,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           anchor={menu.anchor}
           title="Set milestone"
           items={milestones.data ? mergeSelected(milestones.data, subject.milestone ? [subject.milestone] : [], (m) => m.id) : undefined}
+          error={milestones.error ? "Failed to load milestones" : undefined}
           getKey={(m) => m.id}
           getText={(m) => m.title}
           renderItem={(m) => (
@@ -328,6 +331,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           anchor={menu.anchor}
           title="Select issue type"
           items={issueTypes.data}
+          error={issueTypes.error ? "Failed to load issue types" : undefined}
           getKey={(t) => t.id}
           getText={(t) => `${t.name} ${t.description ?? ""}`}
           renderItem={(t) => (

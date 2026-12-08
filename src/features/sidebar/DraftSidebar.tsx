@@ -103,6 +103,7 @@ export function DraftSidebar({ kind, owner, repo, editable, value, onChange, chi
           anchor={menu.anchor}
           title="Assign up to 10 people"
           items={assignable.data}
+          error={assignable.error ? "Failed to load assignable users" : undefined}
           getKey={(u) => u.id}
           getText={(u) => `${u.login} ${u.name ?? ""}`}
           renderItem={(u) => (
@@ -123,6 +124,7 @@ export function DraftSidebar({ kind, owner, repo, editable, value, onChange, chi
           anchor={menu.anchor}
           title="Apply labels"
           items={repoLabels.data}
+          error={repoLabels.error ? "Failed to load labels" : undefined}
           getKey={(l) => l.id}
           getText={(l) => `${l.name} ${l.description ?? ""}`}
           renderItem={(l) => (
@@ -145,6 +147,7 @@ export function DraftSidebar({ kind, owner, repo, editable, value, onChange, chi
           anchor={menu.anchor}
           title="Set milestone"
           items={milestones.data}
+          error={milestones.error ? "Failed to load milestones" : undefined}
           getKey={(m) => m.id}
           getText={(m) => m.title}
           renderItem={(m) => (
@@ -163,6 +166,7 @@ export function DraftSidebar({ kind, owner, repo, editable, value, onChange, chi
           anchor={menu.anchor}
           title="Select issue type"
           items={issueTypes.data}
+          error={issueTypes.error ? "Failed to load issue types" : undefined}
           getKey={(t) => t.id}
           getText={(t) => `${t.name} ${t.description ?? ""}`}
           renderItem={(t) => (

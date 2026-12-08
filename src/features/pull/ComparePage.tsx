@@ -191,9 +191,9 @@ export function ComparePage({ head: headProp }: { head?: string } = {}) {
         <p className="muted compare-lede">Choose two branches to see what's changed or to start a new pull request.</p>
         <div className="compare-range row">
           <GitCompareIcon />
-          <BranchPicker label="base" value={base} branches={branches.data?.names} onPick={(b) => go(b, head)} />
+          <BranchPicker label="base" value={base} branches={branches.data?.names} failed={!!branches.error} onPick={(b) => go(b, head)} />
           <ArrowLeftIcon className="muted" />
-          <BranchPicker label="compare" value={head} branches={branches.data?.names} onPick={(h) => go(base, h)} />
+          <BranchPicker label="compare" value={head} branches={branches.data?.names} failed={!!branches.error} onPick={(h) => go(base, h)} />
           {data?.compare && <MergeHint compare={data.compare} />}
           {cmp.isFetching && <Spinner label="Comparing branches" />}
         </div>
@@ -290,7 +290,7 @@ function MergeHint({ compare }: { compare: NonNullable<Comparison["compare"]> })
   );
 }
 
-function BranchPicker({ label, value, branches, onPick }: { label: string; value?: string; branches?: string[]; onPick: (b: string) => void }) {
+function BranchPicker({ label, value, branches, failed, onPick }: { label: string; value?: string; branches?: string[]; failed?: boolean; onPick: (b: string) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <>
@@ -305,6 +305,7 @@ function BranchPicker({ label, value, branches, onPick }: { label: string; value
           anchor={anchor}
           title={`Choose a ${label} branch`}
           items={branches}
+          error={failed ? "Failed to load branches" : undefined}
           getKey={(b) => b}
           getText={(b) => b}
           renderItem={(b) => <span className="truncate">{b}</span>}
@@ -448,6 +449,7 @@ function DraftReviewers({ owner, repo, editable, value, onChange }: { owner: str
           anchor={anchor}
           title="Request up to 15 reviewers"
           items={candidates.data?.filter((c) => c.kind === "team" || c.login !== viewer?.login)}
+          error={candidates.error ? "Failed to load reviewers" : undefined}
           getKey={(c) => c.id}
           getText={(c) => (c.kind === "user" ? `${c.login} ${c.name ?? ""}` : `${c.combinedSlug} ${c.name}`)}
           renderItem={(c) => (

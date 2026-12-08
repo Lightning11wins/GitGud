@@ -195,6 +195,7 @@ export function Reviewers({ pull, owner, repo }: Props) {
           anchor={anchor}
           title="Request up to 15 reviewers"
           items={candidates.data?.filter((c) => c.kind === "team" || c.login !== pull.author?.login)}
+          error={candidates.error ? "Failed to load reviewers" : undefined}
           getKey={(c) => c.id}
           getText={(c) => (c.kind === "user" ? `${c.login} ${c.name ?? ""}` : `${c.combinedSlug} ${c.name}`)}
           renderItem={(c) => (

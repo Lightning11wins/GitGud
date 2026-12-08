@@ -34,7 +34,7 @@ export function RepoSwitcher({ owner, repo }: { owner: string; repo: string }) {
 /** Mounted only while open, so the owner's repo list loads on first use. */
 function RepoMenu({ anchor, owner, repo, onClose }: { anchor: HTMLElement; owner: string; repo: string; onClose: () => void }) {
   const navigate = useNavigate();
-  const { data } = useOwner(owner);
+  const { data, error } = useOwner(owner);
   const current = data?.repos.find((r) => r.name.toLowerCase() === repo.toLowerCase())?.name ?? repo;
   return (
     <SelectMenu<OwnerRepo>
@@ -42,6 +42,7 @@ function RepoMenu({ anchor, owner, repo, onClose }: { anchor: HTMLElement; owner
       title="Switch repository"
       placeholder="Search repositories"
       items={data?.repos}
+      error={error ? `Failed to load ${owner}'s repositories` : undefined}
       getKey={(r) => r.name}
       getText={(r) => r.name}
       renderItem={(r) => {

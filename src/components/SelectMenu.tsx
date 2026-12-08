@@ -23,8 +23,10 @@ import "./select-menu.css";
 export interface SelectMenuProps<T> {
   anchor: HTMLElement;
   title: string;
-  /** Undefined while loading. */
+  /** Undefined while loading or after `error`. */
   items: T[] | undefined;
+  /** Shown in place of the items when they failed to load, like "Failed to load labels". */
+  error?: string;
   getKey: (item: T) => string;
   getText: (item: T) => string;
   renderItem: (item: T) => ReactNode;
@@ -47,7 +49,7 @@ export interface SelectMenuProps<T> {
 
 /** GitHub-style filterable picker used for labels, assignees, reviewers, milestones, etc. */
 export function SelectMenu<T>(props: SelectMenuProps<T>) {
-  const { anchor, title, items, getKey, getText, renderItem, initial, multiple, onApply, onClose, onFilterChange, footer, filterable = true, emptyText = "No matches", placeholder = "Filter" } = props;
+  const { anchor, title, items, error, getKey, getText, renderItem, initial, multiple, onApply, onClose, onFilterChange, footer, filterable = true, emptyText = "No matches", placeholder = "Filter" } = props;
   const [filter, setFilter] = useState("");
   // The user's changes: each toggled key's chosen state, kept on top of `initial` as it updates.
   const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -145,7 +147,8 @@ export function SelectMenu<T>(props: SelectMenuProps<T>) {
         tabIndex={filterable ? undefined : -1}
         onKeyDown={filterable ? undefined : onKeyDown}
       >
-        {!items && (
+        {!items && error && <div className="blankslate" role="alert">{error}</div>}
+        {!items && !error && (
           <div className="blankslate">
             <Spinner label="Loading options" />
           </div>
