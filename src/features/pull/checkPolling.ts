@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { useEffect, useRef } from "react";
-import { GitHubError, restRaw } from "@/api/client";
+import { GitHubError, repoRestPath, restRaw } from "@/api/client";
 import { keys } from "@/api/keys";
 import { persistQueryData, queryClient } from "@/api/queryClient";
 import { isRateLimitLow } from "@/api/rateLimit";
@@ -41,7 +41,7 @@ export function checksPending(pull: PullMeta): boolean {
  */
 export function checkSources(owner: string, repo: string, pull: PullMeta): string[] {
   if (pull.checksForbidden || (pull.state !== "OPEN" && !checksPending(pull))) return [];
-  const commit = `/repos/${owner}/${repo}/commits/${pull.headRefOid}`;
+  const commit = `${repoRestPath(owner, repo)}/commits/${encodeURIComponent(pull.headRefOid)}`;
   const status = `${commit}/status?per_page=100`;
   return pull.checkRunsHidden ? [status] : [`${commit}/check-runs?per_page=100`, status];
 }

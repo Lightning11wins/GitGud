@@ -29,7 +29,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { rest } from "@/api/client";
+import { repoRestPath, rest } from "@/api/client";
 import { keys } from "@/api/keys";
 import { queryClient } from "@/api/queryClient";
 import { canWrite } from "@/api/types";
@@ -346,7 +346,7 @@ function MergeabilitySection({ pull, owner, repo }: { pull: PullMeta; owner: str
               className="btn sm"
               disabled={busy !== null}
               onClick={() =>
-                run("update", () => rest(`/repos/${owner}/${repo}/pulls/${pull.number}/update-branch`, { method: "PUT", body: { expected_head_sha: pull.headRefOid } }))
+                run("update", () => rest(`${repoRestPath(owner, repo)}/pulls/${pull.number}/update-branch`, { method: "PUT", body: { expected_head_sha: pull.headRefOid } }))
               }
             >
               {busy === "update" ? "Updating..." : "Update branch"}

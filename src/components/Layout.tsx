@@ -20,7 +20,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { rateLimits } from "@/api/rateLimit";
 import { auth, signOut } from "@/auth/token";
 import { copyText } from "@/lib/clipboard";
-import { isValidName, repoPath, toGitHubUrl } from "@/lib/githubUrl";
+import { hasBadName, isValidName, repoPath, toGitHubUrl } from "@/lib/githubUrl";
 import { useHotkey } from "@/lib/hotkeys";
 import { settings } from "@/lib/settings";
 import { useStore } from "@/lib/store";
@@ -128,8 +128,7 @@ export function Layout() {
   const { tabSize } = useStore(settings);
   useLayoutEffect(() => document.documentElement.style.setProperty("--tab-size", String(tabSize)), [tabSize]);
   const segments = pathname.split("/").filter(Boolean);
-  // Names a crafted link could use to send API requests outside the repo they name.
-  const badName = segments[0] !== "settings" && !segments.slice(0, 2).every(isValidName);
+  const badName = hasBadName(pathname);
   const owner = repo?.owner ?? (segments.length === 1 && !badName && segments[0] !== "settings" ? segments[0] : null);
   const [help, setHelp] = useState(false);
   useHotkey("?", () => setHelp(true));

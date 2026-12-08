@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { useQuery } from "@tanstack/react-query";
-import { gql, rest } from "@/api/client";
+import { gql, repoRestPath, rest } from "@/api/client";
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { queryClient } from "@/api/queryClient";
@@ -138,7 +138,7 @@ export async function addSingleComment(input: NewThreadInput): Promise<void> {
   const { headRefOid, review } = await pendingState(owner, repo, number);
   if (review) throw new Error(`Failed to add a single comment to ${owner}/${repo}#${number}: you have a pending review, so add it to the review`);
   const multi = input.subjectType === "LINE" && input.startLine != null && input.startLine !== input.line;
-  await rest(`/repos/${owner}/${repo}/pulls/${number}/comments`, {
+  await rest(`${repoRestPath(owner, repo)}/pulls/${number}/comments`, {
     method: "POST",
     body: {
       body: input.body,

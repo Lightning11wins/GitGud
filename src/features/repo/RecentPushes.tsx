@@ -17,7 +17,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { GitBranchIcon } from "@primer/octicons-react";
-import { gql, rest } from "@/api/client";
+import { gql, repoRestPath, rest } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { auth } from "@/auth/token";
@@ -41,7 +41,7 @@ interface Activity {
 
 /** The viewer's newest push to each branch in the last hour, newest first. */
 async function fetchViewerPushes(owner: string, repo: string, login: string): Promise<Push[]> {
-  const activity = await rest<Activity[]>(`/repos/${owner}/${repo}/activity?per_page=100&time_period=day&actor=${encodeURIComponent(login)}`);
+  const activity = await rest<Activity[]>(`${repoRestPath(owner, repo)}/activity?per_page=100&time_period=day&actor=${encodeURIComponent(login)}`);
   const latest = new Map<string, Push>();
   for (const a of activity) {
     const branch = a.ref.replace(/^refs\/heads\//, "");

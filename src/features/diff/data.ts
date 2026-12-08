@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { gql, gqlAll, gqlPartial, isNotFound, mapLimit, rest, restAll, restRaw, type PageInfo } from "@/api/client";
+import { gql, gqlAll, gqlPartial, isNotFound, mapLimit, repoRestPath, rest, restAll, restRaw, type PageInfo } from "@/api/client";
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { registerPathPrefetcher, speculate } from "@/api/prefetch";
@@ -86,7 +86,7 @@ function pullFilesQueryOptions(owner: string, repo: string, number: number) {
           return `${head.headRefOid}:${head.baseRefName}`;
         },
         async (stampP) => {
-          const [stamp, files] = await Promise.all([stampP, restAll<DiffFile>(`/repos/${owner}/${repo}/pulls/${number}/files`, { maxPages: 30 })]);
+          const [stamp, files] = await Promise.all([stampP, restAll<DiffFile>(`${repoRestPath(owner, repo)}/pulls/${number}/files`, { maxPages: 30 })]);
           return { stamp, pullId: head!.id, head: head!.headRefOid, baseRefOid: head!.baseRefOid, files: files.map(trimFile) };
         },
       );
@@ -117,7 +117,7 @@ export function useCommitFiles(owner: string, repo: string, sha: string) {
     queryKey: ["commit-files", owner, repo, sha],
     staleTime: Infinity,
     queryFn: async (): Promise<CommitFilesData> => {
-      const path = `/repos/${owner}/${repo}/commits/${sha}`;
+      const path = `${repoRestPath(owner, repo)}/commits/${encodeURIComponent(sha)}`;
       const first = await restRaw<CommitResponse>(`${path}?per_page=100&page=1`);
       const last = Math.min(lastPage(first.headers.get("link")), 30);
       const more = await mapLimit(
@@ -150,8 +150,8 @@ export function useCompareFiles(owner: string, repo: string, base: string, head:
   return useQuery({
     queryKey: ["compare-diff", owner, repo, base, head],
     queryFn: async (): Promise<CompareData> => {
-      const sha = (await rest<string>(`/repos/${owner}/${repo}/commits/${encodeURIComponent(head)}`, { accept: "application/vnd.github.sha", text: true })).trim();
-      const d = await rest<CompareResponse>(`/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${sha}?per_page=1`);
+      const sha = (await rest<string>(`${repoRestPath(owner, repo)}/commits/${encodeURIComponent(head)}`, { accept: "application/vnd.github.sha", text: true })).trim();
+      const d = await rest<CompareResponse>(`${repoRestPath(owner, repo)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(sha)}?per_page=1`);
       return { mergeBase: d.merge_base_commit.sha, head: sha, files: (d.files ?? []).map(trimFile) };
     },
   });
@@ -162,7 +162,7 @@ export function fetchMergeBase(owner: string, repo: string, base: string, head: 
   return queryClient.fetchQuery({
     queryKey: ["merge-base", owner, repo, base, head],
     staleTime: Infinity,
-    queryFn: async () => (await rest<CompareResponse>(`/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`)).merge_base_commit.sha,
+    queryFn: async () => (await rest<CompareResponse>(`${repoRestPath(owner, repo)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`)).merge_base_commit.sha,
   });
 }
 
@@ -174,7 +174,7 @@ export function fetchContent(owner: string, repo: string, path: string, ref: str
     queryKey: ["file-content", owner, repo, ref, path],
     staleTime: Infinity,
     gcTime: 1000 * 60 * 10,
-    queryFn: () => rest<string>(`/repos/${owner}/${repo}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`, { accept: "application/vnd.github.raw", text: true }),
+    queryFn: () => rest<string>(`${repoRestPath(owner, repo)}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`, { accept: "application/vnd.github.raw", text: true }),
   });
 }
 
@@ -261,7 +261,7 @@ export function useEditorConfig(owner: string, repo: string, enabled = true) {
     staleTime: 1000 * 60 * 60,
     queryFn: async () => {
       try {
-        return await rest<string>(`/repos/${owner}/${repo}/contents/.editorconfig`, { accept: "application/vnd.github.raw", text: true });
+        return await rest<string>(`${repoRestPath(owner, repo)}/contents/.editorconfig`, { accept: "application/vnd.github.raw", text: true });
       } catch (e) {
         if (isNotFound(e)) return null;
         throw e;

@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { useQuery } from "@tanstack/react-query";
-import { GitHubError, gql, gqlAll, gqlPartial, rest } from "@/api/client";
+import { GitHubError, gql, gqlAll, gqlPartial, repoRestPath, rest } from "@/api/client";
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { registerPathPrefetcher, registerPrefetcher, speculate } from "@/api/prefetch";
@@ -472,7 +472,7 @@ export function deleteBranch(refId: string) {
 }
 
 export function restoreBranch(owner: string, repo: string, branch: string, sha: string) {
-  return rest(`/repos/${owner}/${repo}/git/refs`, { method: "POST", body: { ref: `refs/heads/${branch}`, sha } });
+  return rest(`${repoRestPath(owner, repo)}/git/refs`, { method: "POST", body: { ref: `refs/heads/${branch}`, sha } });
 }
 
 export function requestReviews(pullId: string, userIds: string[], teamIds: string[]) {
@@ -483,7 +483,7 @@ export function requestReviews(pullId: string, userIds: string[], teamIds: strin
 }
 
 export function removeReviewRequests(owner: string, repo: string, number: number, logins: string[], teamSlugs: string[]) {
-  return rest(`/repos/${owner}/${repo}/pulls/${number}/requested_reviewers`, {
+  return rest(`${repoRestPath(owner, repo)}/pulls/${number}/requested_reviewers`, {
     method: "DELETE",
     body: { reviewers: logins, team_reviewers: teamSlugs },
   });

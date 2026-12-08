@@ -16,7 +16,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSettings } from "./settings";
-import { githubAppPath, isValidName, toAppPath } from "./githubUrl";
+import { githubAppPath, hasBadName, isValidName, toAppPath } from "./githubUrl";
 
 vi.stubGlobal("location", { origin: "http://localhost" });
 
@@ -41,6 +41,25 @@ describe("toAppPath", () => {
     expect(toAppPath("https://github.com/cli/cli%23/issues/1")).toBeNull();
     expect(toAppPath("https://github.com/cli/cli%3Fx%2F/pulls")).toBeNull();
     expect(toAppPath("/cli%2F..%2F..%2Fuser/x/issues")).toBeNull();
+    expect(toAppPath("../..")).toBeNull();
+    expect(toAppPath("cli/..#1")).toBeNull();
+  });
+
+  it("rejects github.com pages that aren't owners", () => {
+    expect(toAppPath("settings/foo")).toBeNull();
+    expect(toAppPath("orgs/cli")).toBeNull();
+  });
+});
+
+describe("hasBadName", () => {
+  it("accepts settings pages and valid names", () => {
+    for (const path of ["/", "/settings", "/settings/", "/settings/organizations", "/cli", "/cli/cli/pull/1/files"]) expect(hasBadName(path)).toBe(false);
+  });
+
+  it("rejects names that could change an API path", () => {
+    for (const path of ["/settings/..%2F..%2Fuser", "/settings/foo", "/settings/foo/issues/1", "/cli/..", "/cli%2F..%2Fx/cli", "/cli/cli%3Fx"]) {
+      expect(hasBadName(path)).toBe(true);
+    }
   });
 });
 

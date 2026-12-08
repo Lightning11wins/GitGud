@@ -27,6 +27,19 @@ export function isValidName(name: string): boolean {
   return /^[\w.-]+$/.test(name) && !/^\.+$/.test(name);
 }
 
+/** In-app paths under `/settings`, which isn't an owner here. */
+const SETTINGS_PATHS = new Set(["/settings", "/settings/organizations"]);
+
+/**
+ * True when an in-app path's owner or repo segment isn't a valid name, so a crafted link can't
+ * send API requests outside the repo it names. `settings` is an owner only on its own pages.
+ */
+export function hasBadName(pathname: string): boolean {
+  const segments = pathname.split("/").filter(Boolean);
+  if (SETTINGS_PATHS.has(`/${segments.join("/")}`)) return false;
+  return segments[0] === "settings" || !segments.slice(0, 2).every(isValidName);
+}
+
 /** Routes this app handles, mirroring github.com paths. */
 const SUPPORTED = [
   /^\/[^/]+\/?$/,
@@ -52,7 +65,11 @@ export const RESERVED_OWNERS = new Set([
 export function toAppPath(input: string): string | null {
   const text = input.trim();
   const short = /^([\w.-]+)\/([\w.-]+)(?:#(\d+))?$/.exec(text);
-  if (short) return short[3] ? `/${short[1]}/${short[2]}/issues/${short[3]}` : repoPath(short[1], short[2]);
+  if (short) {
+    const [, owner, repo, number] = short;
+    if (RESERVED_OWNERS.has(owner.toLowerCase()) || !isValidName(owner) || !isValidName(repo)) return null;
+    return number ? `/${owner}/${repo}/issues/${number}` : repoPath(owner, repo);
+  }
   let url: URL;
   try {
     url = new URL(text, location.origin);

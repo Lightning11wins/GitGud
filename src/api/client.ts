@@ -160,12 +160,24 @@ export interface RestResponse<T> {
   status: number;
 }
 
+/** The REST path of a repo, with its names encoded. */
+export function repoRestPath(owner: string, repo: string): string {
+  return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}
+
+/** True for an api.github.com URL whose path has no `.` or `..` segments, which would point it at another endpoint. */
+function isSafeRestUrl(url: string): boolean {
+  if (!url.startsWith(`${API_BASE}/`) || new URL(url).origin !== API_BASE) return false;
+  const path = url.slice(API_BASE.length).replace(/[?#][^]*/, "");
+  return !path.split(/[/\\]/).some((segment) => /^(\.|%2e){1,2}$/i.test(segment));
+}
+
 /** Calls a REST endpoint. `path` is relative to api.github.com (e.g. `/repos/o/r/pulls/1`) or absolute. */
 export async function restRaw<T>(path: string, opts: RestOptions = {}): Promise<RestResponse<T>> {
   const method = opts.method ?? "GET";
   const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
-  // The token goes only to api.github.com.
-  if (!url.startsWith(`${API_BASE}/`)) throw new GitHubError(`Failed to ${method} ${path}: not an api.github.com URL`, 0);
+  // The token goes only to api.github.com, and only to the endpoint the path names.
+  if (!isSafeRestUrl(url)) throw new GitHubError(`Failed to ${method} ${path}: not an api.github.com endpoint URL`, 0);
   opts.signal?.throwIfAborted();
   const session = auth.get();
   recordRequest("rest", `${method} ${path.replace(/\?.*/, "")}`);

@@ -19,7 +19,7 @@ import type { CheckContext, CheckRollup, PullMeta } from "./api";
 import { checkSources, checksPending, matchesRollup } from "./checkPolling";
 
 vi.mock("@/api/queryClient", () => ({ queryClient: {} }));
-vi.mock("@/api/client", () => ({ GitHubError: Error, restRaw: () => {} }));
+vi.mock("@/api/client", async (actual) => ({ GitHubError: Error, repoRestPath: (await actual<typeof import("@/api/client")>()).repoRestPath, restRaw: () => {} }));
 
 const RUNS = "/repos/o/r/commits/abc/check-runs?per_page=100";
 const STATUS = "/repos/o/r/commits/abc/status?per_page=100";

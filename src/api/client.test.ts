@@ -20,7 +20,7 @@ import { gqlQuery } from "./operation";
 vi.mock("idb-keyval", () => ({ createStore: () => undefined, get: async () => undefined, set: async () => {}, del: async () => {}, clear: async () => {} }));
 
 const { auth } = await import("@/auth/token");
-const { gql, tokenScopes } = await import("./client");
+const { gql, repoRestPath, rest, tokenScopes } = await import("./client");
 
 const signIn = (token: string) => auth.set({ status: "signed-in", token, viewer: null });
 
@@ -51,5 +51,26 @@ describe("tokenScopes", () => {
     await gql(gqlQuery("C", "", "viewer { login }"));
     signIn("ghp_d");
     expect(tokenScopes()).toBeUndefined();
+  });
+});
+
+describe("rest", () => {
+  it("refuses URLs that would reach another endpoint or host", async () => {
+    signIn("ghp_e");
+    const fetch = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetch);
+    for (const path of ["/repos/a/../../user", "/repos/a/%2e%2E/b", "/repos/a\\..\\..\\user", "https://api.github.com.evil.example/user", "https://evil.example/user"]) {
+      await expect(rest(path), path).rejects.toThrow(/^Failed to GET /);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps crafted owner and repo names inside the repo's path", async () => {
+    signIn("ghp_f");
+    const fetch = vi.fn(async (_url: string) => new Response("{}"));
+    vi.stubGlobal("fetch", fetch);
+    await rest(`${repoRestPath("cli", "x?y#z")}/pulls/1`);
+    expect(fetch.mock.calls[0][0]).toBe("https://api.github.com/repos/cli/x%3Fy%23z/pulls/1");
+    await expect(rest(`${repoRestPath("..", "..")}/user`)).rejects.toThrow(/not an api.github.com endpoint URL/);
   });
 });
