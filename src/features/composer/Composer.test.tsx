@@ -17,17 +17,17 @@
 
 import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { drafts } from "@/lib/drafts";
 import { Composer } from "./Composer";
 
 const queryClient = new QueryClient();
 
-function CommentBox({ number }: { number: number }) {
+function CommentBox({ number, onSubmit = async () => {} }: { number: number; onSubmit?: (body: string) => Promise<void> }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <Composer draftKey={`acme/app#${number}:comment`} owner="acme" repo="app" onSubmit={async () => {}} />
+      <Composer draftKey={`acme/app#${number}:comment`} owner="acme" repo="app" onSubmit={onSubmit} />
     </QueryClientProvider>
   );
 }
@@ -46,5 +46,17 @@ describe("Composer", () => {
     await waitFor(() => expect(textarea().value).toBe("Looks good to me"));
     rerender(<CommentBox number={2} />);
     expect(textarea().value).toBe("");
+  });
+
+  it("sends once when Ctrl+Enter is pressed twice before the page updates", async () => {
+    const onSubmit = vi.fn(() => new Promise<void>((r) => setTimeout(r, 50)));
+    render(<CommentBox number={1} onSubmit={onSubmit} />);
+    fireEvent.change(textarea(), { target: { value: "Ship it" } });
+    await act(async () => {
+      fireEvent.keyDown(textarea(), { key: "Enter", ctrlKey: true });
+      fireEvent.keyDown(textarea(), { key: "Enter", ctrlKey: true });
+    });
+    await waitFor(() => expect(textarea().value).toBe(""));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });

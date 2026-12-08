@@ -199,7 +199,11 @@ export function Composer(props: ComposerProps) {
     applyEdit(op(el.value, el.selectionStart, el.selectionEnd));
   };
 
+  // Set at once, so a second submit before the next render is ignored.
+  const submittingRef = useRef(false);
   const run = async (fn: (body: string) => Promise<void>) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -210,6 +214,7 @@ export function Composer(props: ComposerProps) {
     } catch (e) {
       setError(e);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
