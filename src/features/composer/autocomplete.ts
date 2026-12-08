@@ -99,7 +99,7 @@ export function useMentionSuggestions(owner: string, repo: string, query: string
     placeholderData: keepPreviousData,
   });
   if (!local) return undefined;
-  return remote.data && q === query ? mergeBy(local, remote.data, (u) => u.login).slice(0, LIMIT) : local;
+  return remote.data && !remote.isPlaceholderData && q === query ? mergeBy(local, remote.data, (u) => u.login).slice(0, LIMIT) : local;
 }
 
 /** #ref suggestions: recently updated issues and PRs (cached), then a search as the user types. */
@@ -121,6 +121,6 @@ export function useRefSuggestions(owner: string, repo: string, query: string | n
     placeholderData: keepPreviousData,
   });
   if (!local) return undefined;
-  const merged = remote.data && q === query ? mergeBy(local, remote.data, (r) => r.number) : local;
+  const merged = remote.data && !remote.isPlaceholderData && q === query ? mergeBy(local, remote.data, (r) => r.number) : local;
   return merged.slice(0, LIMIT);
 }
