@@ -22,7 +22,7 @@ import { Spinner } from "@/components/Spinner";
 import { useHotkey } from "@/lib/hotkeys";
 import { parseEditorConfig, tabWidth } from "@/lib/editorconfig";
 import { useEditorConfig, type DiffSource, type ViewedMap } from "./data";
-import { FileDiff, ROW_H, fileDomId, type PullContext } from "./FileDiff";
+import { FileDiff, ROW_H, type PullContext } from "./FileDiff";
 import { FileTree, buildTree, treeOrder } from "./FileTree";
 import { languageFor } from "./lang";
 import { hiddenReason, type DiffFile } from "./model";
@@ -89,6 +89,11 @@ function stickyTop(): number {
   return Math.max(appHeader, pullSticky, 0);
 }
 
+/** The section showing `path` in a diff view; a page can hold more than one view of the same file. */
+function fileSection(root: HTMLElement | null, path: string): HTMLElement | undefined {
+  return [...(root?.querySelectorAll<HTMLElement>("section.df") ?? [])].find((s) => s.dataset.path === path);
+}
+
 /** Split diff of many files with a file tree, viewed state, and inline review threads. */
 export function DiffView({ files, source, pull, threads, viewed, onSetViewed, viewedError, onDismissViewedError, fetching, notice }: DiffViewProps) {
   const [params, setParams] = useSearchParams();
@@ -150,7 +155,7 @@ export function DiffView({ files, source, pull, threads, viewed, onSetViewed, vi
   const viewedCount = viewed ? ordered.filter((f) => viewed[f.filename] === "VIEWED").length : 0;
 
   const scrollToFile = useCallback((path: string) => {
-    const el = document.getElementById(fileDomId(path));
+    const el = fileSection(rootRef.current, path);
     if (!el) return;
     const align = () => {
       const bar = rootRef.current?.querySelector(".dv-toolbar")?.getBoundingClientRect().height ?? 0;
@@ -176,7 +181,7 @@ export function DiffView({ files, source, pull, threads, viewed, onSetViewed, vi
       });
       onSetViewed?.([path], !now);
       if (!now) {
-        const el = document.getElementById(fileDomId(path));
+        const el = fileSection(rootRef.current, path);
         const top = rootRef.current?.querySelector(".dv-toolbar")?.getBoundingClientRect().bottom ?? 0;
         if (el && el.getBoundingClientRect().top < top) requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
       }

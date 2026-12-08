@@ -88,8 +88,6 @@ export const ROW_H = 20;
 const CHUNK_ROWS = 40;
 const NO_GAPS: Record<number, GapExpansion> = {};
 
-export const fileDomId = (path: string) => `diff-${path}`;
-
 /** A file in the split diff: sticky header plus lazily rendered body. */
 export const FileDiff = memo(function FileDiff(props: FileDiffProps) {
   const { file, collapsed, pull, threads, tabSize } = props;
@@ -100,7 +98,7 @@ export const FileDiff = memo(function FileDiff(props: FileDiffProps) {
   const closeFileComment = useCallback(() => setFileComment(false), []);
   const comments = threads?.reduce((n, t) => n + t.comments.nodes.length, 0) ?? 0;
   return (
-    <section className={`df ${collapsed ? "collapsed" : ""}`} id={fileDomId(file.filename)} data-path={file.filename} style={tabSize ? ({ "--tab-size": String(tabSize) } as CSSProperties) : undefined}>
+    <section className={`df ${collapsed ? "collapsed" : ""}`} data-path={file.filename} style={tabSize ? ({ "--tab-size": String(tabSize) } as CSSProperties) : undefined}>
       <FileHeader {...props} comments={comments} onComment={pull ? () => setFileComment(true) : undefined} />
       {opened && (
         <div className="df-body" style={collapsed ? undefined : { containIntrinsicSize: `auto ${estimateHeight(file)}px` }}>
