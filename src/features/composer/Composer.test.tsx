@@ -1,0 +1,50 @@
+// @vitest-environment happy-dom
+// GitGud, a fast client for GitHub issues and pull requests.
+// Copyright (C) 2026  LightSys Technology Services, Inc.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+import "fake-indexeddb/auto";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { drafts } from "@/lib/drafts";
+import { Composer } from "./Composer";
+
+const queryClient = new QueryClient();
+
+function CommentBox({ number }: { number: number }) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Composer draftKey={`acme/app#${number}:comment`} owner="acme" repo="app" onSubmit={async () => {}} />
+    </QueryClientProvider>
+  );
+}
+
+const textarea = () => screen.getByPlaceholderText("Leave a comment") as HTMLTextAreaElement;
+
+describe("Composer", () => {
+  afterEach(async () => {
+    cleanup();
+    await drafts.clearAll();
+  });
+
+  it("drops the previous issue's text as soon as it moves to another issue", async () => {
+    await drafts.set("acme/app#1:comment", "Looks good to me");
+    const { rerender } = render(<CommentBox number={1} />);
+    await waitFor(() => expect(textarea().value).toBe("Looks good to me"));
+    rerender(<CommentBox number={2} />);
+    expect(textarea().value).toBe("");
+  });
+});

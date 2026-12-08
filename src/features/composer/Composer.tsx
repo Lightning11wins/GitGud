@@ -116,6 +116,13 @@ export function Composer(props: ComposerProps) {
     onChangeRef.current?.(v);
   };
 
+  // A new key (e.g. navigating to another issue) starts from `initialValue` while its draft loads.
+  const [shownKey, setShownKey] = useState(draftKey);
+  if (shownKey !== draftKey) {
+    setShownKey(draftKey);
+    setValueState(initialValue);
+  }
+
   const loadedKey = useRef(draftKey);
   useEffect(() => {
     let cancelled = false;
