@@ -17,7 +17,7 @@
 import { hashKey, useQuery, type Query, type QueryKey } from "@tanstack/react-query";
 import { GitHubError, gql, gqlPartial, mapLimit, type PageInfo } from "@/api/client";
 import { keys } from "@/api/keys";
-import { persistedData, persistQueryData, queryClient } from "@/api/queryClient";
+import { FRESH_MS, persistedData, persistQueryData, queryClient } from "@/api/queryClient";
 import { onEraseLocalData } from "@/auth/token";
 import type { SubjectKind } from "@/api/prefetch";
 import type { ReactionGroup } from "@/api/types";
@@ -115,13 +115,14 @@ interface FetchResult {
 }
 
 /**
- * Fetches every item after `base` (or from the start), merging by id. The first page reveals the
- * count, so the rest are fetched in parallel by offset from its cursor. Progress is reported in order.
+ * Fetches every item after `base` (or from the start), up to `maxPages()` pages, merging by id. The
+ * first page reveals the count, so the rest are fetched in parallel by offset from its cursor.
+ * Progress is reported in order.
  */
 async function fetchItems(
   subject: Subject,
   base: TimelineData | null,
-  maxPages: number,
+  maxPages: () => number,
   onProgress: (items: TimelineItem[], endCursor: string | null) => void,
 ): Promise<FetchResult> {
   const { items, added, add: merge } = createMerger(base?.items ?? []);
@@ -136,7 +137,7 @@ async function fetchItems(
   onProgress(items, endCursor);
 
   const from = last.pageInfo.endCursor;
-  const count = last.pageInfo.hasNextPage ? Math.min(Math.ceil((last.filteredCount - last.nodes.length) / PAGE_SIZE), maxPages - pages) : 0;
+  const count = last.pageInfo.hasNextPage ? Math.min(Math.ceil((last.filteredCount - last.nodes.length) / PAGE_SIZE), maxPages() - pages) : 0;
   if (count > 0) {
     const results: Page[] = [];
     let next = 0;
@@ -159,7 +160,7 @@ async function fetchItems(
   }
 
   // Items added while loading, or a stale count: continue by cursor. Untrusted counts continue until an empty page.
-  while ((last.pageInfo.hasNextPage || (!trusted && last.nodes.length > 0)) && pages < maxPages) {
+  while ((last.pageInfo.hasNextPage || (!trusted && last.nodes.length > 0)) && pages < maxPages()) {
     last = (await fetchPage(subject, endCursor, 0, false)).page;
     pages++;
     add(last);
@@ -211,7 +212,7 @@ async function withFreshReactions(key: QueryKey, data: TimelineData, ids: string
  * refreshes reactions on its cached items, and falls back to a full reload when the item counts don't
  * add up (e.g. deletions).
  */
-async function loadTimeline(subject: Subject, stamp: string, maxPages: number, recheck = false, cached?: TimelineData): Promise<TimelineData> {
+async function loadTimeline(subject: Subject, stamp: string, maxPages: () => number, recheck = false, cached?: TimelineData): Promise<TimelineData> {
   const key = keys.timeline(subject.owner, subject.repo, subject.number);
   cached ??= queryClient.getQueryData<TimelineData>(key);
   const startedAt = Date.now();
@@ -281,8 +282,10 @@ async function subjectStamp({ kind, owner, repo, number, signal }: Subject): Pro
   return d.repository.issueOrPullRequest?.updatedAt ?? "";
 }
 
-async function timelineQueryFn(subject: Subject, maxPages = Infinity): Promise<TimelineData> {
+/** Loads the whole timeline, or `unwatched` pages unless a component watches it by the time they arrive. */
+async function timelineQueryFn(subject: Subject, unwatched = Infinity): Promise<TimelineData> {
   const key = keys.timeline(subject.owner, subject.repo, subject.number);
+  const maxPages = () => (queryClient.getQueryCache().find({ queryKey: key, exact: true })?.getObserversCount() ? Infinity : unwatched);
   const probe = () => subjectStamp(subject);
   const cached = queryClient.getQueryData<TimelineData>(key) ?? (await persistedData<TimelineData>(key));
   const now = Date.now();
@@ -304,10 +307,12 @@ export function useTimeline(kind: SubjectKind, owner: string, repo: string, numb
   return useQuery({
     queryKey: keys.timeline(owner, repo, number),
     queryFn: ({ signal }) => timelineQueryFn({ kind, owner, repo, number, signal }),
+    // A partial timeline, like a prefetched first page, resumes on mount.
+    staleTime: (query) => (query.state.data?.stamp === "" ? 0 : FRESH_MS),
   });
 }
 
-/** Warms the first page of a timeline; opening the page resumes from there. */
+/** Warms the first page of a timeline; opening the page loads the rest. */
 export function prefetchTimeline(kind: SubjectKind, owner: string, repo: string, number: number) {
   return queryClient.prefetchQuery({
     queryKey: keys.timeline(owner, repo, number),

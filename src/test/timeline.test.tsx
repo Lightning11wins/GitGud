@@ -16,10 +16,12 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactionGroup } from "@/api/types";
 import { invalidateSubject } from "@/features/conversation/mutations";
-import { openApp, useFakeGitHub } from "./app";
+import { prefetchTimeline } from "@/features/conversation/timeline";
+import { RECHECK_MS } from "@/features/conversation/timelineMerge";
+import { openApp, reload, useFakeGitHub } from "./app";
 import { comment, fakeRepo } from "./world";
 
 const github = useFakeGitHub();
@@ -122,5 +124,46 @@ describe("issue timelines", () => {
     await pendingRefetch;
     await waitFor(() => expect((c1.reactionGroups as ReactionGroup[]).some((g) => g.content === "EYES" && g.viewerHasReacted)).toBe(true));
     expect(screen.getByText("👀")).toBeTruthy();
+  });
+});
+
+describe("prefetched timelines", () => {
+  const longIssue = () => {
+    const repo = fakeRepo(github());
+    repo.addIssue({ timeline: Array.from({ length: 150 }, (_, i) => comment(`C${i}`, `comment ${i}`)) });
+  };
+
+  it("loads the rest of a long timeline after a finished prefetch", async () => {
+    longIssue();
+    await prefetchTimeline("issue", "acme", "app", 1);
+    openApp("/acme/app/issues/1");
+    expect(await screen.findByText("comment 149")).toBeTruthy();
+  });
+
+  it("loads the rest of a long timeline while a prefetch is in flight", async () => {
+    longIssue();
+    const release = github().hold("IssueTimeline");
+    const prefetch = prefetchTimeline("issue", "acme", "app", 1);
+    openApp("/acme/app/issues/1");
+    release();
+    await act(() => prefetch);
+    expect(await screen.findByText("comment 149")).toBeTruthy();
+  });
+});
+
+describe("reloaded timelines", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("rechecks a stored timeline for appended references", async () => {
+    const repo = fakeRepo(github());
+    const issue = repo.addIssue({ timeline: [comment("C1", "first comment")] });
+    openApp("/acme/app/issues/1");
+    await screen.findByText("first comment");
+    // A reference from elsewhere leaves `updatedAt` unchanged.
+    issue.timeline.push(comment("C2", "appended comment"));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + RECHECK_MS);
+    await reload("/acme/app/issues/1");
+    expect(await screen.findByText("appended comment")).toBeTruthy();
   });
 });
