@@ -48,62 +48,130 @@ export function tabWidth(config: EditorConfig, path: string): number | undefined
   return Number.isInteger(width) && width > 0 ? width : undefined;
 }
 
-/** Tests repo-relative paths against an EditorConfig glob. */
+/**
+ * One step of a compiled glob: a literal character, `?`, a `[...]` set, `*` (within a segment),
+ * `**` (across segments), `**` before a slash (any leading directories), a `{lo..hi}` number, or `{a,b}` alternatives.
+ */
+type Part =
+  | { kind: "char"; char: string }
+  | { kind: "one" }
+  | { kind: "set"; negated: boolean; ranges: [string, string][] }
+  | { kind: "star" }
+  | { kind: "globstar" }
+  | { kind: "dirs" }
+  | { kind: "number"; lo: number; hi: number }
+  | { kind: "alts"; alts: Part[][] };
+
+/**
+ * Tests repo-relative paths against an EditorConfig glob. Matching tracks every position a path
+ * could reach after each part, so its time is the glob's length times the path's, whatever the glob.
+ */
 function globMatcher(glob: string): (path: string) => boolean {
-  const ranges: [number, number][] = [];
   const anchored = /\//.test(glob.replace(/\[[^\]]*\]/g, ""));
-  const re = new RegExp(`^${anchored ? "" : "(?:.*/)?"}${translate(glob.replace(/^\//, ""), ranges)}$`);
+  const parts = compile(glob.replace(/^\//, ""));
+  if (!anchored) parts.unshift({ kind: "dirs" });
   return (path) => {
-    const m = re.exec(path);
-    return !!m && ranges.every(([lo, hi], i) => m[i + 1] === undefined || (Number(m[i + 1]) >= lo && Number(m[i + 1]) <= hi));
+    const start = new Array<boolean>(path.length + 1).fill(false);
+    start[0] = true;
+    return advance(parts, path, start)[path.length];
   };
 }
 
-/** Regex source for `glob`. Each `{lo..hi}` becomes a capture group, with its bounds pushed to `ranges`. */
-function translate(glob: string, ranges: [number, number][]): string {
-  let out = "";
+/** The parts `glob` compiles to. */
+function compile(glob: string): Part[] {
+  const parts: Part[] = [];
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
     if (c === "\\" && i + 1 < glob.length) {
-      out += escape(glob[++i]);
+      parts.push({ kind: "char", char: glob[++i] });
     } else if (c === "*") {
       if (glob.startsWith("**/", i)) {
-        out += "(?:.*/)?";
+        parts.push({ kind: "dirs" });
         i += 2;
       } else if (glob[i + 1] === "*") {
-        out += ".*";
+        parts.push({ kind: "globstar" });
         i++;
-      } else out += "[^/]*";
+      } else parts.push({ kind: "star" });
     } else if (c === "?") {
-      out += "[^/]";
+      parts.push({ kind: "one" });
     } else if (c === "[" && glob.indexOf("]", i + 2) > 0) {
       const end = glob.indexOf("]", i + 2);
       const set = glob.slice(i + 1, end);
       const negated = set[0] === "!";
-      out += `[${negated ? "^" : ""}${(negated ? set.slice(1) : set).replace(/[\\^[\]]/g, "\\$&")}]`;
+      parts.push({ kind: "set", negated, ranges: setRanges(negated ? set.slice(1) : set) });
       i = end;
     } else if (c === "{" && closingBrace(glob, i) > 0) {
       const end = closingBrace(glob, i);
       const inner = glob.slice(i + 1, end);
       const range = /^([+-]?\d+)\.\.([+-]?\d+)$/.exec(inner);
       const alts = splitTop(inner);
-      if (range) {
-        ranges.push([Math.min(+range[1], +range[2]), Math.max(+range[1], +range[2])]);
-        out += "([+-]?\\d+)";
-      } else if (alts.length > 1) {
-        out += `(?:${alts.map((a) => translate(a, ranges)).join("|")})`;
-      } else {
-        out += `\\{${translate(inner, ranges)}\\}`;
-      }
+      if (range) parts.push({ kind: "number", lo: Math.min(+range[1], +range[2]), hi: Math.max(+range[1], +range[2]) });
+      else if (alts.length > 1) parts.push({ kind: "alts", alts: alts.map(compile) });
+      else parts.push({ kind: "char", char: "{" }, ...compile(inner), { kind: "char", char: "}" });
       i = end;
     } else {
-      out += escape(c);
+      parts.push({ kind: "char", char: c });
     }
   }
-  return out;
+  return parts;
 }
 
-const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+/** Character ranges in the contents of a `[...]` set, with single characters as one-character ranges. */
+function setRanges(set: string): [string, string][] {
+  const ranges: [string, string][] = [];
+  for (let i = 0; i < set.length; i++) {
+    if (set[i + 1] === "-" && i + 2 < set.length) {
+      ranges.push([set[i], set[i + 2]]);
+      i += 2;
+    } else ranges.push([set[i], set[i]]);
+  }
+  return ranges;
+}
+
+/** Positions in `path` reachable after matching `parts` from any position marked in `from`. */
+function advance(parts: Part[], path: string, from: boolean[]): boolean[] {
+  let at = from;
+  for (const part of parts) {
+    if (!at.includes(true)) return at;
+    const next = new Array<boolean>(path.length + 1).fill(false);
+    if (part.kind === "alts") {
+      for (const alt of part.alts) advance(alt, path, at).forEach((ok, i) => ok && (next[i] = true));
+    } else if (part.kind === "star" || part.kind === "globstar") {
+      let run = false;
+      for (let i = 0; i <= path.length; i++) {
+        run ||= at[i];
+        next[i] = run;
+        if (part.kind === "star" && path[i] === "/") run = false;
+      }
+    } else if (part.kind === "dirs") {
+      let seen = false;
+      for (let i = 0; i <= path.length; i++) {
+        next[i] = at[i] || (seen && path[i - 1] === "/");
+        seen ||= at[i];
+      }
+    } else if (part.kind === "number") {
+      for (let i = 0; i < path.length; i++) {
+        if (!at[i]) continue;
+        let end = /[+-]/.test(path[i]) ? i + 1 : i;
+        while (end < path.length && /\d/.test(path[end])) {
+          end++;
+          const n = Number(path.slice(i, end));
+          if (n >= part.lo && n <= part.hi) next[end] = true;
+        }
+      }
+    } else {
+      for (let i = 0; i < path.length; i++) if (at[i] && matchesChar(part, path[i])) next[i + 1] = true;
+    }
+    at = next;
+  }
+  return at;
+}
+
+function matchesChar(part: Extract<Part, { kind: "char" | "one" | "set" }>, c: string): boolean {
+  if (part.kind === "char") return c === part.char;
+  if (part.kind === "one") return c !== "/";
+  return part.ranges.some(([lo, hi]) => c >= lo && c <= hi) !== part.negated;
+}
 
 /** Index of the `}` closing the `{` at `start`, or -1. */
 function closingBrace(glob: string, start: number): number {

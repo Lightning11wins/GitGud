@@ -64,4 +64,20 @@ describe("tabWidth", () => {
     expect(width("[a+b (1).c]\nindent_size = 3", "a+b (1).c")).toBe(3);
     expect(width("[a.c]\nindent_size = 3", "abc")).toBeUndefined();
   });
+
+  it("skips sections whose globs can't match and keeps the rest", () => {
+    const config = "[*]\nindent_size = 4\n[[[z-a]]]\nindent_size = 2\n[[z-a]\nindent_size = 3";
+    expect(width(config, "z")).toBe(4);
+    expect(width(config, "[z-a]")).toBe(4);
+  });
+
+  it("matches globs that make backtracking regexes run for ages quickly", () => {
+    const stars = "*a".repeat(30);
+    const alts = "{*,*}".repeat(30);
+    const config = `[${stars}b]\nindent_size = 2\n[${alts}b]\nindent_size = 3\n[${"**/".repeat(30)}*b]\nindent_size = 5`;
+    const started = performance.now();
+    expect(width(config, `${"a".repeat(200)}c`)).toBeUndefined();
+    expect(width(config, `${"a/".repeat(100)}b`)).toBe(5);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
