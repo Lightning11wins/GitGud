@@ -73,6 +73,18 @@ function getWorker(): Worker {
     entry.tokens = m.starts ? { starts: m.starts, data: m.data } : null;
     entry.listeners.forEach((l) => l());
   };
+  // A worker that crashed or failed to load leaves its requests as plain text; later ones start a new worker.
+  const w = worker;
+  worker.onerror = worker.onmessageerror = () => {
+    w.terminate();
+    if (worker !== w) return;
+    worker = null;
+    for (const entry of byId.values()) {
+      entry.tokens = null;
+      entry.listeners.forEach((l) => l());
+    }
+    byId.clear();
+  };
   return worker;
 }
 
