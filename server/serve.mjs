@@ -125,10 +125,13 @@ async function handle(req, res) {
       res.writeHead(400, TEXT_HEADERS).end(`Failed to serve ${req.url}: malformed percent-encoding`);
       return;
     }
-    // Page navigations fall back to the SPA, including repo paths with dots like /vercel/next.js. Missing assets don't.
+    // Page navigations fall back to the SPA, including repo paths with dots like /vercel/next.js and
+    // an owner named "assets". Missing build assets, which browsers request without text/html, don't.
     const isAsset = url.pathname.startsWith("/assets/");
-    const isPage = !isAsset && (!extname(url.pathname) || String(req.headers.accept ?? "").includes("text/html"));
-    const file = (await resolveFile(path)) ?? (isPage ? join(ROOT, "index.html") : null);
+    const wantsHtml = String(req.headers.accept ?? "").includes("text/html");
+    const isPage = wantsHtml || (!isAsset && !extname(url.pathname));
+    const asset = await resolveFile(path);
+    const file = asset ?? (isPage ? join(ROOT, "index.html") : null);
     if (!file) {
       res.writeHead(404, TEXT_HEADERS).end("Not found");
       return;
@@ -138,7 +141,7 @@ async function handle(req, res) {
     const headers = {
       ...SECURITY_HEADERS,
       "Content-Type": entry.type,
-      "Cache-Control": url.pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+      "Cache-Control": asset && isAsset ? "public, max-age=31536000, immutable" : "no-cache",
       Vary: "Accept-Encoding",
     };
     let body = entry.body;
