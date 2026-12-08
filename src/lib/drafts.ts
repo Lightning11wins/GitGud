@@ -59,7 +59,9 @@ async function write(key: string, text: string) {
   } catch (e) {
     error = new Error(`Failed to save your draft: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
-  if (latestWrite.get(key) === id) setFailure(key, error);
+  if (latestWrite.get(key) !== id) return;
+  latestWrite.delete(key);
+  setFailure(key, error);
 }
 
 /**
