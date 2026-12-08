@@ -50,22 +50,25 @@ type RestChecks =
   | { total_count: number; check_runs: { node_id: string; status: string; conclusion: string | null }[] }
   | { total_count: number; statuses: { node_id: string; state: string }[] };
 
-/** Whether a check source's REST listing shows the same checks and states as the rollup. */
+/**
+ * Whether a check source's REST listing shows the same checks and states as the rollup. A rollup
+ * with more than one page is compared only on the checks both list.
+ */
 export function matchesRollup(data: RestChecks, rollup: CheckRollup | null): boolean {
-  if (rollup?.hasNextPage) return false;
   const contexts = rollup?.contexts ?? [];
-  let listed: string[];
-  let cached: string[];
+  let listed: [string, string][];
+  let cached: [string, string][];
   if ("check_runs" in data) {
-    if (data.total_count > data.check_runs.length) return false;
-    listed = data.check_runs.map((r) => `${r.node_id}:${r.conclusion ?? r.status}`);
-    cached = contexts.flatMap((c) => (c.__typename === "CheckRun" ? [`${c.id}:${(c.conclusion ?? c.status).toLowerCase()}`] : []));
+    listed = data.check_runs.map((r) => [r.node_id, r.conclusion ?? r.status]);
+    cached = contexts.flatMap((c) => (c.__typename === "CheckRun" ? [[c.id, (c.conclusion ?? c.status).toLowerCase()]] : []));
   } else {
-    if (data.total_count > data.statuses.length) return false;
-    listed = data.statuses.map((s) => `${s.node_id}:${s.state}`);
-    cached = contexts.flatMap((c) => (c.__typename === "StatusContext" ? [`${c.id}:${c.state.toLowerCase()}`] : []));
+    listed = data.statuses.map((s) => [s.node_id, s.state]);
+    cached = contexts.flatMap((c) => (c.__typename === "StatusContext" ? [[c.id, c.state.toLowerCase()]] : []));
   }
-  return listed.sort().join(" ") === cached.sort().join(" ");
+  const states = new Map(cached);
+  if (rollup?.hasNextPage) return listed.every(([id, state]) => !states.has(id) || states.get(id) === state);
+  if (data.total_count > listed.length) return false;
+  return listed.length === states.size && listed.every(([id, state]) => states.get(id) === state);
 }
 
 /**
@@ -90,22 +93,27 @@ export function useCheckPolling(owner: string, repo: string, number: number, pul
       const lastActivity = Math.max(lastChange, Date.parse(cached()?.updatedAt ?? "") || 0);
       if (!stopped) timer = setTimeout(poll, Date.now() - lastActivity < QUIET_MS ? FAST_MS : SLOW_MS);
     };
+    // Sources that failed in a way a retry won't fix soon, like a missing permission or a rate limit.
+    const failed = new Set<string>();
     const poll = async () => {
       if (document.hidden || isRateLimitLow("core") || isRateLimitLow("graphql")) return schedule();
       let changed = false;
-      try {
-        for (const path of sources.split(" ")) {
-          const last = etags.current.get(path);
-          const res = await restRaw<RestChecks>(path, { etag: last });
-          if (res.status === 304) continue;
-          const etag = res.headers.get("etag") ?? "";
-          // A first response has nothing to compare with but the rollup, which may predate it.
-          if (last === undefined ? !matchesRollup(res.data, cached()?.rollup ?? null) : last !== etag) changed = true;
-          etags.current.set(path, etag);
+      for (const path of sources.split(" ")) {
+        if (failed.has(path)) continue;
+        const last = etags.current.get(path);
+        let res;
+        try {
+          res = await restRaw<RestChecks>(path, { etag: last });
+        } catch (e) {
+          if (e instanceof GitHubError && e.status >= 400 && e.status < 500) failed.add(path);
+          continue;
         }
-      } catch (e) {
-        // Stop on errors a retry won't fix soon, like a missing permission or a rate limit.
-        if (e instanceof GitHubError && e.status >= 400 && e.status < 500) return;
+        if (res.status === 304) continue;
+        const etag = res.headers.get("etag");
+        // A first response, or one without an ETag, has nothing to compare with but the rollup, which may predate it.
+        if (last === undefined ? !matchesRollup(res.data, cached()?.rollup ?? null) : last !== etag) changed = true;
+        if (etag) etags.current.set(path, etag);
+        else etags.current.delete(path);
       }
       if (stopped) return;
       if (changed) {
@@ -113,7 +121,7 @@ export function useCheckPolling(owner: string, repo: string, number: number, pul
         // Forget the ETags on failure, so the next poll compares with the rollup again.
         await reloadChecks().catch(() => sources.split(" ").forEach((path) => etags.current.delete(path)));
       }
-      schedule();
+      if (failed.size < sources.split(" ").length) schedule();
     };
     const reloadChecks = async () => {
       const rollup = await fetchRollup(owner, repo, number, headRefOid);
