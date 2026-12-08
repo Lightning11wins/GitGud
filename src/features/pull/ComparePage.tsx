@@ -77,6 +77,14 @@ async function fetchBranches(owner: string, repo: string): Promise<Branches> {
   return { defaultBranch, names };
 }
 
+async function fetchDefaultBranch(owner: string, repo: string): Promise<string> {
+  const data = await gql<{ repository: { defaultBranchRef: { name: string } | null } }>(
+    gqlQuery("DefaultBranch", "$owner: String!, $repo: String!", "repository(owner: $owner, name: $repo) { defaultBranchRef { name } }"),
+    { owner, repo },
+  );
+  return data.repository.defaultBranchRef?.name ?? "";
+}
+
 interface Comparison {
   repositoryId: string;
   viewerPermission: RepoPermission | null;
@@ -168,7 +176,13 @@ export function ComparePage({ head: headProp }: { head?: string } = {}) {
   useTitle(headProp ? "New pull request" : "Compare", `${owner}/${repo}`);
   const parsed = parseSpec(headProp ?? spec, owner);
   const branches = useQuery({ queryKey: ["branches", owner, repo], queryFn: () => fetchBranches(owner, repo) });
-  const base = parsed.base ?? branches.data?.defaultBranch;
+  // The branch list can take many pages, so the comparison starts from this one-request lookup.
+  const defaultBranch = useQuery({
+    queryKey: ["default-branch", owner, repo],
+    queryFn: () => fetchDefaultBranch(owner, repo),
+    enabled: !parsed.base && !branches.data,
+  });
+  const base = parsed.base ?? branches.data?.defaultBranch ?? defaultBranch.data;
   const head = parsed.head;
   const comparable = !!base && !!head && base !== head && !parsed.foreign;
   const cmp = useQuery({
@@ -198,6 +212,7 @@ export function ComparePage({ head: headProp }: { head?: string } = {}) {
           {cmp.isFetching && <Spinner label="Comparing branches" />}
         </div>
         {branches.error != null && <ErrorBanner error={branches.error} />}
+        {defaultBranch.error != null && <ErrorBanner error={defaultBranch.error} />}
         {cmp.error != null && <ErrorBanner error={cmp.error} />}
         {parsed.foreign && (
           <div className="flash warn">
