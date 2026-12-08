@@ -100,8 +100,8 @@ function pump(lane: Lane) {
       continue;
     }
     running[lane]++;
-    task
-      .run()
+    Promise.resolve()
+      .then(task.run)
       .catch(() => {})
       .finally(() => {
         running[lane]--;
