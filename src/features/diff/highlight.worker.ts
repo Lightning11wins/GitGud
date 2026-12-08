@@ -30,15 +30,20 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 let highlighter: Promise<HighlighterCore> | null = null;
 const loading = new Map<string, Promise<boolean>>();
 
+/** The shared highlighter; a failed start is retried on the next call. */
 function getHighlighter() {
   highlighter ??= createHighlighterCore({
     themes: [bundledThemes["github-light"](), bundledThemes["github-dark"]()],
     langs: [],
     engine: createJavaScriptRegexEngine({ forgiving: true }),
+  }).catch((e: unknown) => {
+    highlighter = null;
+    throw e;
   });
   return highlighter;
 }
 
+/** Loads `lang` into `h`, resolving false for unknown languages. A failed load is retried on the next call. */
 async function ensureLang(h: HighlighterCore, lang: string): Promise<boolean> {
   let p = loading.get(lang);
   if (!p) {
@@ -46,7 +51,13 @@ async function ensureLang(h: HighlighterCore, lang: string): Promise<boolean> {
     p = load
       ? load()
           .then((m) => h.loadLanguage(m.default as Parameters<HighlighterCore["loadLanguage"]>[0]))
-          .then(() => true, () => false)
+          .then(
+            () => true,
+            () => {
+              loading.delete(lang);
+              return false;
+            },
+          )
       : Promise.resolve(false);
     loading.set(lang, p);
   }
