@@ -38,7 +38,7 @@ form.addEventListener("submit", async (e) => {
   const origin = text ? parseOrigin(text) : null;
   if (text && !origin) {
     status.className = "error";
-    status.textContent = `Failed to read "${text}" as an http or https URL.`;
+    status.textContent = `Failed to read "${text}" as a GitGud URL: it must be http or https, and not on github.com.`;
     return;
   }
   try {

@@ -62,10 +62,11 @@ export function originFromRules(rules) {
   return rule ? rule.action.redirect.regexSubstitution.replace(/\\1$/, "") : null;
 }
 
-/** The origin of a GitGud URL typed by the user, or null when it isn't an http(s) URL. */
+/** The origin of a GitGud URL typed by the user, or null when it isn't an http(s) URL or is GitHub's, which would redirect to itself. */
 export function parseOrigin(input) {
   try {
     const url = new URL(input.trim());
+    if (/(^|\.)github\.com\.?$/.test(url.hostname)) return null;
     return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
   } catch {
     return null;

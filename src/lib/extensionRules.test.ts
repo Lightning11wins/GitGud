@@ -101,4 +101,8 @@ describe("extension rules", () => {
     expect(parseOrigin("javascript:alert(1)")).toBeNull();
     expect(parseOrigin("gitgud.example")).toBeNull();
   });
+
+  it("refuses GitHub as the GitGud origin, which would redirect to itself", () => {
+    for (const input of ["https://github.com", "http://github.com/cli/cli", "https://www.github.com", "https://GitHub.com."]) expect(parseOrigin(input), input).toBeNull();
+  });
 });
