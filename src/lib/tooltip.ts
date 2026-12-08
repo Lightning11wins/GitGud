@@ -73,8 +73,9 @@ export function installTooltips() {
   });
 
   const show = (el: HTMLElement) => {
+    if (!el.isConnected) return target(null, 0);
     const text = el.dataset.tooltip;
-    if (!text || !el.isConnected) return hide();
+    if (!text) return hide();
     tip.textContent = text;
     if (!tip.matches(":popover-open")) tip.showPopover();
     const r = el.getBoundingClientRect();
@@ -117,7 +118,8 @@ export function installTooltips() {
   // element's and comes back if the press changes its text, like "Copied!".
   document.addEventListener("pointerdown", hide, true);
   document.addEventListener("keydown", hide, true);
-  addEventListener("scroll", hide, { capture: true, passive: true });
-  addEventListener("resize", hide);
-  addEventListener("blur", hide);
+  const release = () => target(null, 0);
+  addEventListener("scroll", release, { capture: true, passive: true });
+  addEventListener("resize", release);
+  addEventListener("blur", release);
 }
