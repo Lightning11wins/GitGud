@@ -49,11 +49,19 @@ export const actionableAt = (el: Element | null) => el?.closest(ACTIONABLE) ?? n
 
 /** Records a sample: whether the control under an unmoved pointer changed. */
 export function sample(s: ShiftState, under: Element | null, now: number) {
+  // A removed control can't be clicked, so keeping it only holds it in memory.
+  if (s.arrived && !s.arrived.isConnected) s.arrived = null;
   if (under !== s.under && now - s.inputAt > INPUT_GRACE_MS && now - s.movedAt > MOVE_GRACE_MS) {
     s.shiftedAt = now;
     s.arrived = under;
   }
   s.under = under;
+}
+
+/** Forgets the pointer and the controls it was over, once it leaves the page. */
+export function leave(s: ShiftState) {
+  s.x = s.y = -1;
+  s.under = s.arrived = null;
 }
 
 /** Whether a click on `target` should be dropped. Keyboard clicks are always kept. */
@@ -86,8 +94,7 @@ export function installClickGuard() {
   );
   document.addEventListener("mouseout", (e) => {
     if (e.relatedTarget) return;
-    s.x = s.y = -1;
-    s.arrived = null;
+    leave(s);
     window.clearInterval(timer);
     timer = 0;
   });

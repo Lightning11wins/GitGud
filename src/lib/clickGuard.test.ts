@@ -15,10 +15,14 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, expect, it } from "vitest";
-import { sample, shouldDrop, SHIFT_GRACE_MS, type ShiftState } from "./clickGuard";
+import { leave, sample, shouldDrop, SHIFT_GRACE_MS, type ShiftState } from "./clickGuard";
 
-const a = { closest: () => a } as unknown as Element;
-const b = { closest: () => b } as unknown as Element;
+const control = () => {
+  const el = { closest: () => el, isConnected: true };
+  return el as unknown as Element & { isConnected: boolean };
+};
+const a = control();
+const b = control();
 
 function state(under: Element | null): ShiftState {
   return { x: 10, y: 10, under, shiftedAt: 0, arrived: null, inputAt: 0, movedAt: 0 };
@@ -56,5 +60,24 @@ describe("click guard", () => {
     const moved = { ...state(a), movedAt: 950 };
     sample(moved, b, 1000);
     expect(shouldDrop(moved, b, 1100, false)).toBe(false);
+  });
+
+  it("forgets a control that arrived once it's removed", () => {
+    const s = state(a);
+    const removed = control();
+    sample(s, removed, 1000);
+    // A click removed it and put `a` back under the pointer.
+    removed.isConnected = false;
+    s.inputAt = 1050;
+    sample(s, a, 1100);
+    expect(s.arrived).toBeNull();
+  });
+
+  it("forgets the controls once the pointer leaves the page", () => {
+    const s = state(a);
+    sample(s, b, 1000);
+    leave(s);
+    expect(s.under).toBeNull();
+    expect(s.arrived).toBeNull();
   });
 });
