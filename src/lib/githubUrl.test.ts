@@ -16,7 +16,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSettings } from "./settings";
-import { githubAppPath, hasBadName, isValidName, toAppPath } from "./githubUrl";
+import { githubAppPath, hasBadName, isValidName, isWebUrl, toAppPath } from "./githubUrl";
 
 vi.stubGlobal("location", { origin: "http://localhost" });
 
@@ -75,6 +75,18 @@ describe("githubAppPath", () => {
   it("rejects other pages and relative links", () => {
     for (const url of ["https://github.com/cli/cli/blob/main/README.md", "https://github.com/orgs/cli/teams/core", "https://example.com/cli/cli/issues/42", "cli/cli", "/cli/cli/issues/1"]) {
       expect(githubAppPath(url)).toBeNull();
+    }
+  });
+});
+
+describe("isWebUrl", () => {
+  it("accepts http and https URLs", () => {
+    for (const url of ["https://example.com/support", "http://forum.example.org", "HTTPS://example.com"]) expect(isWebUrl(url)).toBe(true);
+  });
+
+  it("rejects other schemes and relative links", () => {
+    for (const url of ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,<b>x</b>", "/support", "mailto:help@example.com"]) {
+      expect(isWebUrl(url)).toBe(false);
     }
   });
 });

@@ -27,7 +27,7 @@ import { Composer } from "@/features/composer/Composer";
 import { DraftSidebar, type DraftMetadata } from "@/features/sidebar/DraftSidebar";
 import { useRepoLabels } from "@/features/sidebar/data";
 import { drafts } from "@/lib/drafts";
-import { repoPath } from "@/lib/githubUrl";
+import { isWebUrl, repoPath } from "@/lib/githubUrl";
 import "./issue.css";
 import { useTitle } from "@/lib/useTitle";
 
@@ -129,7 +129,7 @@ function TemplateChooser({ repo, onPick }: { repo: NewIssueRepo; onPick: (t: Tem
           </button>
         </div>
       ))}
-      {(repo.contactLinks ?? []).map((l) => (
+      {(repo.contactLinks ?? []).filter((l) => isWebUrl(l.url)).map((l) => (
         <div key={l.url} className="box-row">
           <div className="grow">
             <strong>{l.name}</strong>

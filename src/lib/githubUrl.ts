@@ -91,6 +91,11 @@ export function githubAppPath(url: string): string | null {
   return /^https?:\/\/(www\.)?github\.com\//.test(url) ? toAppPath(url) : null;
 }
 
+/** True for an absolute http or https URL, the only kinds safe to link from text a repository controls. */
+export function isWebUrl(url: string): boolean {
+  return URL.canParse(url) && ["http:", "https:"].includes(new URL(url).protocol);
+}
+
 /** The github.com URL for an in-app path. */
 export function toGitHubUrl(appPath: string): string {
   return `https://github.com${appPath}`;
