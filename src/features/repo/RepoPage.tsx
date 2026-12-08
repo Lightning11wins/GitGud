@@ -210,6 +210,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
       {counts.error && !c && <ErrorBanner error={counts.error} action={<button className="btn sm" onClick={() => void counts.refetch()}>Retry</button>} />}
 
       <SubjectList
+        search={search}
         data={list.data}
         checks={list.checks}
         isPending={list.isPending}

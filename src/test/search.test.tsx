@@ -16,7 +16,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { queryClient } from "@/api/queryClient";
@@ -53,6 +53,19 @@ describe("repo list search", () => {
     await navigate("/acme/app?q=is%3Aopen+label%3Abug");
     expect(screen.getByText("Crash on start")).toBeTruthy();
     expect(screen.queryByText("Typo in docs")).toBeNull();
+  });
+
+  it("clears the keyboard selection when the search changes", async () => {
+    const repo = fakeRepo(github());
+    repo.addIssue({ title: "Crash on start" });
+    repo.addIssue({ title: "Typo in docs" });
+    openApp("/acme/app");
+    await screen.findByText("Typo in docs");
+    fireEvent.keyDown(window, { key: "j" });
+    expect(document.querySelector('[data-active="true"]')).toBeTruthy();
+    await navigate("/acme/app?q=is%3Aopen+sort%3Acreated-asc");
+    await screen.findByText("Typo in docs");
+    expect(document.querySelector('[data-active="true"]')).toBeNull();
   });
 });
 

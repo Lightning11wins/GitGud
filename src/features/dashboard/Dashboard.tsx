@@ -70,6 +70,7 @@ export function Dashboard() {
       <section className="dash-main">
         <FilterInput value={q === DEFAULT_Q ? "" : q} onApply={(next) => setQ(next || DEFAULT_Q)} placeholder={DEFAULT_Q} />
         <SubjectList
+          search={search}
           data={list.data}
           checks={list.checks}
           isPending={list.isPending}

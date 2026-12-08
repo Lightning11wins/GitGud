@@ -31,6 +31,8 @@ const LOAD_AHEAD = 20;
 const OVERSCAN = 20;
 
 export interface SubjectListProps {
+  /** The search the list shows. Changing it clears the keyboard selection. */
+  search: string;
   data: ListData | undefined;
   /** Check summaries by item id; rows show none until theirs loads. */
   checks?: ListChecks;
@@ -54,12 +56,13 @@ export interface SubjectListProps {
 
 /** Virtualized, auto-paging list of issues and PRs with j/k/Enter keyboard navigation. */
 export function SubjectList(props: SubjectListProps) {
-  const { data, checks, isPending, isFetching, error, moreError, loadingMore, onRetry, loadMore, showRepo, showUpdated, empty, header, actions } = props;
+  const { search, data, checks, isPending, isFetching, error, moreError, loadingMore, onRetry, loadMore, showRepo, showUpdated, empty, header, actions } = props;
   const items = data?.items ?? [];
   const navigate = useNavigate();
   const bodyRef = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
-  const [active, setActive] = useState(-1);
+  const [selection, setSelection] = useState({ search, index: -1 });
+  const active = selection.search === search ? selection.index : -1;
   const printing = usePrinting();
 
   useLayoutEffect(() => {
@@ -80,7 +83,7 @@ export function SubjectList(props: SubjectListProps) {
   const move = (delta: number) => {
     if (!items.length) return;
     const next = Math.max(0, Math.min(items.length - 1, active + delta));
-    setActive(next);
+    setSelection({ search, index: next });
     virtualizer.scrollToIndex(next, { align: "auto" });
   };
   useHotkey("j", () => move(1));
