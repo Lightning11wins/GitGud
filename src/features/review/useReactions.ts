@@ -43,6 +43,8 @@ export function useReactions(subjectId: string, groups: ReactionGroup[], onChang
   // Toggles run one at a time so a quick add then remove reaches GitHub in order.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const inFlight = useRef(0);
+  // Server groups from the latest toggle that landed, applied once the queue drains.
+  const landed = useRef<ReactionGroup[] | null>(null);
   const shown = local && local.base === groups ? local.groups : groups;
 
   const toggle = (content: ReactionContent) => {
@@ -53,16 +55,19 @@ export function useReactions(subjectId: string, groups: ReactionGroup[], onChang
     inFlight.current++;
     queue.current = queue.current.then(async () => {
       try {
-        const next = reacted
+        landed.current = reacted
           ? (await gql<RemoveData>(REMOVE, { id: subjectId, content })).removeReaction.reactionGroups
           : (await gql<AddData>(ADD, { id: subjectId, content })).addReaction.reactionGroups;
-        // Server groups are applied once the last queued toggle lands.
-        if (inFlight.current === 1) onChange?.(next);
       } catch (e) {
-        setLocal(null);
+        // Undo only this toggle; earlier ones that landed stay.
+        setLocal((cur) => cur && { ...cur, groups: toggled(cur.groups, content) });
         setError(e instanceof Error ? e.message : String(e));
       } finally {
         inFlight.current--;
+        if (inFlight.current === 0 && landed.current) {
+          onChange?.(landed.current);
+          landed.current = null;
+        }
       }
     });
   };
