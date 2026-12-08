@@ -72,9 +72,14 @@ describe("narrowList", () => {
   });
 
   it("gives nothing for what rows can't answer", () => {
-    for (const extra of ["crash", "review:required", "author:@me", "author:app/dependabot", "label:bug OR label:docs", "constructor:x"]) {
+    for (const extra of ["crash", "review:required", "author:@me", "author:app/dependabot", "label:bug OR label:docs", "NOT is:draft", "constructor:x"]) {
       expect(narrowList(list(rows), SOURCE, `${SOURCE} ${extra}`), extra).toBeUndefined();
     }
+  });
+
+  it("gives nothing for a source with NOT, whose order matters", () => {
+    expect(narrowList(list(rows), `${SOURCE} NOT is:draft`, `${SOURCE} NOT is:draft label:bug`)).toBeUndefined();
+    expect(narrowList(list(rows), "is:open NOT is:draft", "NOT is:open is:draft")).toBeUndefined();
   });
 
   it("gives nothing unless the search keeps every source token, including its sort", () => {

@@ -23,11 +23,11 @@ const ANY_KIND = "(is:issue or is:pr)";
 
 /**
  * A search's tokens, lowercased: parenthesized groups whole, other runs of non-space text and quoted
- * strings. Undefined when it joins tokens with OR or AND, since its results then aren't the tokens' intersection.
+ * strings. Undefined when it joins tokens with OR, AND, or NOT, since its results then aren't the tokens' intersection.
  */
 function searchTokens(search: string): Set<string> | undefined {
   const tokens = search.toLowerCase().match(/\((?:"[^"]*"|[^)"])*\)|(?:"[^"]*"|[^\s"])+/g) ?? [];
-  if (tokens.some((t) => t === "or" || t === "and")) return undefined;
+  if (tokens.some((t) => t === "or" || t === "and" || t === "not")) return undefined;
   return new Set(tokens.filter((t) => t !== ANY_KIND));
 }
 
