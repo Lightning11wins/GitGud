@@ -65,7 +65,7 @@ const OWNER_QUERY = gqlQuery("OwnerRepos", "$login: String!, $after: String", `
 `);
 
 type OwnerResponse = {
-  repositoryOwner: (OwnerInfo & { repositories: { totalCount: number; pageInfo: PageInfo; nodes: OwnerRepo[] } }) | null;
+  repositoryOwner: (OwnerInfo & { repositories: { totalCount: number; pageInfo: PageInfo; nodes: (OwnerRepo | null)[] } }) | null;
 };
 
 /**
@@ -84,9 +84,10 @@ async function loadOwner(login: string): Promise<OwnerData> {
     const { repositories: r, ...info } = o;
     owner = info;
     total = r.totalCount;
-    const last = r.nodes.at(-1)?.pushedAt ?? "";
+    const nodes = r.nodes.filter((n): n is OwnerRepo => !!n);
+    const last = nodes.at(-1)?.pushedAt ?? "";
     const reached = stopAt !== undefined && last <= stopAt;
-    return { nodes: r.nodes, pageInfo: { ...r.pageInfo, hasNextPage: r.pageInfo.hasNextPage && !reached } };
+    return { nodes, pageInfo: { ...r.pageInfo, hasNextPage: r.pageInfo.hasNextPage && !reached } };
   };
 
   if (cached?.complete && startedAt - cached.fullAt < FULL_RELOAD_MS) {

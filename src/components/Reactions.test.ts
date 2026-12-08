@@ -25,6 +25,11 @@ const group = (logins: string[], totalCount: number, viewerHasReacted = false): 
 });
 
 describe("reactorsLabel", () => {
+  it("skips reactors GitHub returns as null or without a login", () => {
+    const g: ReactionGroup = { content: "HEART", viewerHasReacted: false, reactors: { totalCount: 3, nodes: [null, {}, { login: "alice" }] } };
+    expect(reactorsLabel(g, "me")).toBe("alice and 2 more reacted with heart emoji");
+  });
+
   it("names a single reactor", () => {
     expect(reactorsLabel({ ...group(["greptile-apps[bot]"], 1), content: "EYES" }, "me")).toBe("greptile-apps[bot] reacted with eyes emoji");
   });

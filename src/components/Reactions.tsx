@@ -38,7 +38,7 @@ const reactionName = (content: ReactionContent) => content.toLowerCase().replace
 
 /** Who reacted, like GitHub's tooltip: "You, alice, and 3 more reacted with eyes emoji". */
 export function reactorsLabel(group: ReactionGroup, viewerLogin: string | undefined): string {
-  const others = group.reactors.nodes.map((n) => n.login).filter((l) => l !== viewerLogin);
+  const others = group.reactors.nodes.flatMap((n) => (n?.login && n.login !== viewerLogin ? [n.login] : []));
   const names = group.viewerHasReacted ? ["You", ...others] : others;
   const more = group.reactors.totalCount - names.length;
   const list = new Intl.ListFormat("en", { type: "conjunction" }).format(more > 0 ? [...names, `${more} more`] : names);

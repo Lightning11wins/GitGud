@@ -41,7 +41,7 @@ const ORGS_QUERY = gqlQuery("ViewerOrganizations", "$after: String", `
   }
 `);
 
-type OrgsResponse = { viewer: { organizations: { nodes: Organization[]; pageInfo: PageInfo } } };
+type OrgsResponse = { viewer: { organizations: { nodes: (Organization | null)[]; pageInfo: PageInfo } } };
 
 /** Scopes that let a classic token see private organization memberships. */
 const ORG_SCOPES = ["read:org", "write:org", "admin:org"];
@@ -54,7 +54,8 @@ interface Organizations {
 
 /** Organizations the signed-in user belongs to, with the token scopes that decide which ones it sees. */
 async function fetchOrganizations(): Promise<Organizations> {
-  const orgs = await gqlAll(async (after) => (await gql<OrgsResponse>(ORGS_QUERY, { after })).viewer.organizations);
+  const pages = await gqlAll(async (after) => (await gql<OrgsResponse>(ORGS_QUERY, { after })).viewer.organizations);
+  const orgs = pages.filter((o): o is Organization => !!o);
   orgs.sort((a, b) => a.login.localeCompare(b.login, undefined, { sensitivity: "base" }));
   return { orgs, scopes: tokenScopes() ?? null };
 }

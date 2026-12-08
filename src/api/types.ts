@@ -65,7 +65,7 @@ export interface ReactionGroup {
   content: ReactionContent;
   viewerHasReacted: boolean;
   /** The first few reactors; `totalCount` counts them all. */
-  reactors: { totalCount: number; nodes: { login: string }[] };
+  reactors: { totalCount: number; nodes: ({ login?: string } | null)[] };
 }
 
 export const REACTION_FIELDS = `reactionGroups { content viewerHasReacted reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }`;
