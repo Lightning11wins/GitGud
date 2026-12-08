@@ -28,4 +28,10 @@ describe("parseReference", () => {
     expect(parseReference("/cli/cli/pull/42/files")).toBeNull();
     expect(parseReference("https://example.com/cli/cli/issues/42")).toBeNull();
   });
+
+  it("rejects numbers no issue can have, which GraphQL's Int can't hold", () => {
+    expect(parseReference("/cli/cli/issues/2147483647")).toEqual({ owner: "cli", repo: "cli", number: 2147483647 });
+    expect(parseReference("/cli/cli/issues/99999999999")).toBeNull();
+    expect(parseReference("/cli/cli/pull/0")).toBeNull();
+  });
 });

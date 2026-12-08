@@ -27,10 +27,14 @@ export interface IssueRef {
 /** The issue or PR a reference shows. `api/subjects.ts` keeps it in sync with other cached copies. */
 export type Reference = SubjectHeader;
 
+/** Largest number GraphQL's `Int` holds; a larger one fails the whole batched request. */
+const MAX_INT = 2 ** 31 - 1;
+
 /** The issue or PR an in-app path points to, or null for any other link. */
 export function parseReference(href: string): IssueRef | null {
   const m = /^\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)$/.exec(href);
-  return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : null;
+  const number = Number(m?.[3]);
+  return m && number >= 1 && number <= MAX_INT ? { owner: m[1], repo: m[2], number } : null;
 }
 
 /** Most references fetched in one request. */
