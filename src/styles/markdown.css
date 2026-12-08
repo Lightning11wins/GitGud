@@ -310,7 +310,7 @@
   vertical-align: text-bottom;
 }
 
-/* Suggested-change blocks GitHub renders inside review comments. */
+/* Code blocks GitHub renders for suggested changes and permalinks. */
 .markdown-body .js-suggested-changes-blob,
 .markdown-body .blob-wrapper {
   overflow-x: auto;
@@ -343,6 +343,73 @@
   min-width: 40px;
   color: var(--fg-subtle);
   text-align: right;
+}
+
+/* Suggested-change blocks GitHub renders inside review comments, styled like the diff view. */
+.markdown-body .js-suggested-changes-blob {
+  overflow: hidden;
+  margin-top: 0;
+}
+.markdown-body .js-suggested-changes-blob > :first-child {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: var(--bg-muted);
+  border-bottom: 1px solid var(--border);
+}
+.markdown-body .js-suggested-changes-blob .blob-wrapper {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+.markdown-body .js-suggested-changes-blob table {
+  margin: 0;
+  line-height: 20px;
+}
+.markdown-body .js-suggested-changes-blob table td {
+  padding: 0 8px;
+  vertical-align: top;
+}
+.markdown-body .js-suggested-changes-blob .blob-num {
+  width: 20px;
+  min-width: 20px;
+  padding: 0;
+  text-align: center;
+  color: var(--fg-muted);
+  user-select: none;
+}
+.markdown-body .js-suggested-changes-blob .blob-num-deletion {
+  background: var(--diff-del-num-bg);
+}
+.markdown-body .js-suggested-changes-blob .blob-num-addition {
+  background: var(--diff-add-num-bg);
+}
+.markdown-body .js-suggested-changes-blob .blob-num-deletion::before {
+  content: "-";
+}
+.markdown-body .js-suggested-changes-blob .blob-num-addition::before {
+  content: "+";
+}
+.markdown-body .js-suggested-changes-blob .blob-code-inner {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: var(--tab-size);
+  color: var(--fg);
+}
+/* Changed words; a run of spans goes from .x-first to .x-last. */
+.markdown-body .js-suggested-changes-blob .blob-code-deletion .x {
+  background: var(--diff-del-word-bg);
+}
+.markdown-body .js-suggested-changes-blob .blob-code-addition .x {
+  background: var(--diff-add-word-bg);
+}
+.markdown-body .js-suggested-changes-blob .x-first {
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
+}
+.markdown-body .js-suggested-changes-blob .x-last {
+  border-top-right-radius: 2px;
+  border-bottom-right-radius: 2px;
 }
 
 /* Syntax highlighting GitHub embeds in fenced code blocks (pl-* classes). */
