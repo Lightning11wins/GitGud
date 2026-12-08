@@ -117,23 +117,31 @@ function checkDetail(c: CheckContext, outcome: CheckOutcome): ReactNode {
   return c.completedAt ? `${verb} in ${formatDuration(Date.parse(c.completedAt) - Date.parse(c.startedAt))}` : verb;
 }
 
-/** Counts and a headline for `list`; `statusesOnly` words it for commit statuses when check runs are hidden. */
-export function summarize(list: CheckContext[], statusesOnly = false) {
+/**
+ * Counts and a headline for `list`; `statusesOnly` words it for commit statuses when check runs are hidden.
+ * `state` is the commit's rollup state, which also covers checks missing from `list`, and `expected`
+ * counts required checks that haven't reported.
+ */
+export function summarize(list: CheckContext[], statusesOnly = false, state?: RollupState, expected = 0) {
   const counts: Record<CheckOutcome, number> = { success: 0, failure: 0, pending: 0, skipped: 0, neutral: 0, cancelled: 0, action: 0 };
   for (const c of list) counts[checkOutcome(c)]++;
   const failing = counts.failure + counts.action + counts.cancelled;
   const parts = [
     failing && `${failing} failing`,
     counts.pending && `${counts.pending} in progress`,
+    expected && `${expected} expected`,
     counts.skipped && `${counts.skipped} skipped`,
     counts.neutral && `${counts.neutral} neutral`,
     counts.success && `${counts.success} successful`,
   ].filter(Boolean);
-  const outcome: CheckOutcome = failing ? "failure" : counts.pending ? "pending" : "success";
+  const overall = rollupOutcome(state);
+  const outcome: CheckOutcome =
+    failing || overall === "failure" ? "failure" : counts.pending || expected || overall === "pending" ? "pending" : "success";
   const noun = statusesOnly ? "commit statuses" : "checks";
   const title =
     outcome === "failure" ? `Some ${noun} were not successful` : outcome === "pending" ? `Some ${noun} haven't completed yet` : `All ${noun} have passed`;
-  const unit = statusesOnly ? (list.length === 1 ? "status" : "statuses") : list.length === 1 ? "check" : "checks";
+  const total = list.length + expected;
+  const unit = statusesOnly ? (total === 1 ? "status" : "statuses") : total === 1 ? "check" : "checks";
   return { counts, outcome, title, detail: `${parts.join(", ")} ${unit}` };
 }
 

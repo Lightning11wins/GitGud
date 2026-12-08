@@ -27,7 +27,7 @@ import {
   XIcon,
 } from "@primer/octicons-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { repoRestPath, rest } from "@/api/client";
 import { keys } from "@/api/keys";
@@ -40,7 +40,7 @@ import { Popover } from "@/components/Popover";
 import { Spinner } from "@/components/Spinner";
 import { useStore } from "@/lib/store";
 import { deleteBranch, fetchMergeMessages, markMerged, mergePull, patchPull, refreshPull, restoreBranch, setDraft, type MergeMethod, type PullMeta } from "./api";
-import { CheckRow, OutcomeIcon, sortChecks, summarize } from "./checks";
+import { CheckRow, checkName, OutcomeIcon, sortChecks, summarize } from "./checks";
 import { BranchName, plural } from "./util";
 import { tooltip } from "@/lib/tooltip";
 
@@ -55,17 +55,32 @@ interface Props {
 
 type Tone = "success" | "danger" | "attention" | "muted" | "done";
 
+/** How long to wait before refetching a PR whose mergeability is unknown, doubling for each retry. */
+const MERGEABLE_RETRY_MS = 3000;
+/** Retries before asking the user to check again, about a minute and a half in. */
+const MERGEABLE_RETRIES = 5;
+
 /** The merge box under the PR conversation: reviews, checks, mergeability, and merge/branch actions. */
 export function MergeBox({ pull, owner, repo, fetchedFresh, refetch }: Props) {
-  const retried = useRef<string | null>(null);
+  // GitHub computes mergeability in the background, so refetch while it's unknown, backing off.
+  const [retries, setRetries] = useState({ oid: pull.headRefOid, count: 0 });
+  const retried = retries.oid === pull.headRefOid ? retries.count : 0;
+  const checking = pull.state === "OPEN" && pull.mergeable === "UNKNOWN";
   useEffect(() => {
-    if (!fetchedFresh || pull.state !== "OPEN" || pull.mergeable !== "UNKNOWN" || retried.current === pull.headRefOid) return;
+    if (!fetchedFresh || !checking || retried >= MERGEABLE_RETRIES) return;
     const t = setTimeout(() => {
-      retried.current = pull.headRefOid;
+      setRetries({ oid: pull.headRefOid, count: retried + 1 });
       refetch();
-    }, 3000);
+    }, MERGEABLE_RETRY_MS * 2 ** retried);
     return () => clearTimeout(t);
-  }, [fetchedFresh, pull.state, pull.mergeable, pull.headRefOid, refetch]);
+  }, [fetchedFresh, checking, retried, pull.headRefOid, refetch]);
+  const recheck =
+    retried >= MERGEABLE_RETRIES
+      ? () => {
+          setRetries({ oid: pull.headRefOid, count: 0 });
+          refetch();
+        }
+      : undefined;
 
   if (pull.state !== "OPEN") return <ClosedBox pull={pull} owner={owner} repo={repo} />;
   const ready = !pull.isDraft && pull.mergeable === "MERGEABLE" && pull.mergeStateStatus !== "BLOCKED" && pull.mergeStateStatus !== "BEHIND";
@@ -76,7 +91,7 @@ export function MergeBox({ pull, owner, repo, fetchedFresh, refetch }: Props) {
       <div className="box merge-box-body">
         <ReviewSection pull={pull} />
         <ChecksSection pull={pull} owner={owner} repo={repo} />
-        <MergeabilitySection pull={pull} owner={owner} repo={repo} />
+        <MergeabilitySection pull={pull} owner={owner} repo={repo} recheck={recheck} />
         <MergeAction pull={pull} owner={owner} repo={repo} />
       </div>
     </div>
@@ -203,37 +218,32 @@ function ChecksSection({ pull, owner, repo }: { pull: PullMeta; owner: string; r
       .
     </>
   );
+  const required = (pull.baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? []).filter((c): c is string => !!c);
   if (!rollup || rollup.contexts.length === 0) {
     if (hidden) return <Section tone="muted" icon={<AlertIcon />} title="Checks hidden" detail={hidden} />;
-    const expected = (pull.baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? []).filter((c): c is string => !!c);
-    if (!expected.length) return null;
+    if (!required.length) return null;
     const open = toggled ?? true;
     return (
       <Section
         tone="attention"
         icon={<DotFillIcon />}
         title={pull.mergeable === "CONFLICTING" ? "Checks awaiting conflict resolution" : "Some checks haven't completed yet"}
-        detail={plural(expected.length, "expected check")}
+        detail={plural(required.length, "expected check")}
         aside={<Toggle open={open} onClick={() => setToggled(!open)} labels={["Show all checks", "Hide all checks"]} />}
       >
         {open && (
           <div className="merge-section-list merge-checks">
-            {expected.map((name) => (
-              <div key={name} className="check-row">
-                <OutcomeIcon outcome="pending" />
-                <span className="check-logo" />
-                <span className="grow truncate">
-                  <strong>{name}</strong> <span className="muted">Expected · Waiting for status to be reported</span>
-                </span>
-                <span className="label check-required">Required</span>
-              </div>
+            {required.map((name) => (
+              <ExpectedCheckRow key={name} name={name} />
             ))}
           </div>
         )}
       </Section>
     );
   }
-  const s = summarize(rollup.contexts, !!hidden);
+  // Required checks may be on a later page, or be check runs the token can't see.
+  const missing = rollup.hasNextPage || hidden ? [] : required.filter((name) => !rollup.contexts.some((c) => checkName(c) === name));
+  const s = summarize(rollup.contexts, !!hidden, rollup.state, missing.length);
   const open = toggled ?? s.outcome === "failure";
   return (
     <Section
@@ -256,6 +266,9 @@ function ChecksSection({ pull, owner, repo }: { pull: PullMeta; owner: string; r
           {sortChecks(rollup.contexts).map((c) => (
             <CheckRow key={c.id} check={c} showGroup />
           ))}
+          {missing.map((name) => (
+            <ExpectedCheckRow key={name} name={name} />
+          ))}
           {rollup.hasNextPage && (
             <div className="check-row muted">
               <Link to={checksPath}>{plural(rollup.totalCount - rollup.contexts.length, "more check")} on the Checks tab</Link>
@@ -267,7 +280,21 @@ function ChecksSection({ pull, owner, repo }: { pull: PullMeta; owner: string; r
   );
 }
 
-function MergeabilitySection({ pull, owner, repo }: { pull: PullMeta; owner: string; repo: string }) {
+function ExpectedCheckRow({ name }: { name: string }) {
+  return (
+    <div className="check-row">
+      <OutcomeIcon outcome="pending" />
+      <span className="check-logo" />
+      <span className="grow truncate">
+        <strong>{name}</strong> <span className="muted">Expected · Waiting for status to be reported</span>
+      </span>
+      <span className="label check-required">Required</span>
+    </div>
+  );
+}
+
+/** `recheck`, when set, refetches mergeability after automatic retries gave up. */
+function MergeabilitySection({ pull, owner, repo, recheck }: { pull: PullMeta; owner: string; repo: string; recheck?: () => void }) {
   // Names the running action, so a button that appears mid-action doesn't claim it.
   const [busy, setBusy] = useState<"ready" | "update" | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -332,7 +359,21 @@ function MergeabilitySection({ pull, owner, repo }: { pull: PullMeta; owner: str
       />
     );
   if (pull.mergeable === "UNKNOWN")
-    return <Section tone="muted" icon={<Spinner label="Checking mergeability" delay={0} />} title="Checking for the ability to merge automatically..." detail="Hang in there while we check the branch's status." />;
+    return recheck ? (
+      <Section
+        tone="muted"
+        icon={<AlertIcon />}
+        title="GitHub hasn't finished checking the ability to merge"
+        detail="Check again in a moment."
+        aside={
+          <button className="btn sm" onClick={recheck}>
+            Check again
+          </button>
+        }
+      />
+    ) : (
+      <Section tone="muted" icon={<Spinner label="Checking mergeability" delay={0} />} title="Checking for the ability to merge automatically..." detail="Hang in there while we check the branch's status." />
+    );
   if (pull.mergeStateStatus === "BEHIND")
     return (
       <Section
@@ -400,6 +441,8 @@ function MergeAction({ pull, owner, repo }: { pull: PullMeta; owner: string; rep
   if (!method) return <div className="merge-section merge-action muted">No merge methods are allowed in this repository.</div>;
 
   const blocked = pull.mergeStateStatus === "BLOCKED" || pull.mergeStateStatus === "BEHIND";
+  // The checkbox hides once nothing blocks the merge, so it can't stay checked.
+  if (bypass && !blocked) setBypass(false);
   const canMerge = !pull.isDraft && pull.mergeable === "MERGEABLE" && (!blocked || (bypass && pull.viewerCanMergeAsAdmin));
   const green = canMerge && (pull.mergeStateStatus === "CLEAN" || pull.mergeStateStatus === "HAS_HOOKS");
 
