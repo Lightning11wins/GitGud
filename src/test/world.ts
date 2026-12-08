@@ -206,7 +206,7 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
     const list = existing ? target.reactionGroups : [...target.reactionGroups, { content, viewerHasReacted: false, reactors: { totalCount: 0, nodes: [] } }];
     target.reactionGroups = list.map((g) => {
       if (g.content !== content || g.viewerHasReacted === add) return g;
-      const nodes = add ? [...g.reactors.nodes, { login: VIEWER.login }] : g.reactors.nodes.filter((n) => n.login !== VIEWER.login);
+      const nodes = add ? [...g.reactors.nodes, { login: VIEWER.login }] : g.reactors.nodes.filter((n) => n?.login !== VIEWER.login);
       return { ...g, viewerHasReacted: add, reactors: { totalCount: Math.max(0, g.reactors.totalCount + (add ? 1 : -1)), nodes } };
     });
     return target.reactionGroups;

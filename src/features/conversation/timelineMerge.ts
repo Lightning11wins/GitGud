@@ -130,7 +130,7 @@ export function sameReactionGroups(a: ReactionGroup[], b: ReactionGroup[]): bool
     const xn = x.reactors.nodes;
     const yn = y.reactors.nodes;
     if (xn.length !== yn.length) return false;
-    for (let j = 0; j < xn.length; j++) if (xn[j].login !== yn[j].login) return false;
+    for (let j = 0; j < xn.length; j++) if (xn[j]?.login !== yn[j]?.login) return false;
   }
   return true;
 }
