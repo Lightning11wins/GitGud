@@ -67,7 +67,7 @@ export const CSP = [
   "form-action 'none'",
   "frame-ancestors 'none'",
   "require-trusted-types-for 'script'",
-  "trusted-types default gitgud-mermaid dompurify",
+  "trusted-types default gitgud-mermaid gitgud-markdown dompurify",
 ].join("; ");
 
 const SECURITY_HEADERS = {

@@ -14,7 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import DOMPurify from "dompurify";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { useQueries } from "@tanstack/react-query";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from "react";
@@ -27,20 +26,20 @@ import { copyText } from "@/lib/clipboard";
 import { githubAppPath } from "@/lib/githubUrl";
 import { attachmentUrl, isSignedMedia, signedExpiry } from "@/lib/signedMedia";
 import { useDark } from "@/lib/theme";
-import { mermaidHtml } from "@/lib/trustedTypes";
+import { markdownPurify, mermaidHtml, sanitizeMarkdown } from "@/lib/trustedTypes";
 import { cachedMermaid, renderMermaid } from "@/components/mermaid";
 import { fetchReference, parseReference, type IssueRef, type Reference } from "@/components/references";
 import { STATE_ICONS, stateStyle } from "@/components/StateBadge";
 import { titleParts } from "@/components/TitleText";
 
-DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+markdownPurify.addHook("uponSanitizeElement", (node, data) => {
   if (data.tagName !== "input") return;
   const el = node as Element;
   if (el.getAttribute("type") !== "checkbox" || !el.classList.contains("task-list-item-checkbox")) el.remove();
   else el.setAttribute("disabled", "");
 });
 
-DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+markdownPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "A" && node.getAttribute("href")) {
     const original = node.getAttribute("href")!;
     // Pages GitGud shows open here on any click, even in a new tab; the header's GitHub link leaves.
@@ -65,7 +64,7 @@ const PURIFY_CONFIG = {
 
 /** Sanitizes GitHub-rendered HTML, as TrustedHTML where the browser has Trusted Types. Only disabled task-list checkboxes survive as inputs. */
 export function sanitizeHtml(html: string): TrustedHTML | string {
-  return DOMPurify.sanitize(html, { ...PURIFY_CONFIG, RETURN_TRUSTED_TYPE: true });
+  return sanitizeMarkdown(html, PURIFY_CONFIG);
 }
 
 function iconElement(icon: ReactElement): Element {

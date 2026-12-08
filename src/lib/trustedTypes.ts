@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import DOMPurify, { type WindowLike } from "dompurify";
+import DOMPurify, { type Config, type WindowLike } from "dompurify";
 
 // Trusted Types policies. The CSP in server/serve.mjs lets only these and DOMPurify's write HTML or load
 // scripts, so no other string reaches `innerHTML` or `new Worker` unchecked.
@@ -34,6 +34,15 @@ factory?.createPolicy("default", {
 });
 
 const mermaidPolicy = factory?.createPolicy("gitgud-mermaid", { createHTML: (svg) => svg });
+const markdownPolicy = factory?.createPolicy("gitgud-markdown", { createHTML: (html) => html, createScriptURL: sameOrigin });
+
+/** DOMPurify for GitHub-rendered markdown, apart from the global instance, so hooks added to it run only on markdown. */
+export const markdownPurify = DOMPurify();
+
+/** `html` sanitized by `markdownPurify` with `config`, as TrustedHTML where the browser has Trusted Types. */
+export function sanitizeMarkdown(html: string, config: Config): TrustedHTML | string {
+  return markdownPurify.sanitize(html, { ...config, RETURN_TRUSTED_TYPE: true, TRUSTED_TYPES_POLICY: markdownPolicy as Config["TRUSTED_TYPES_POLICY"] });
+}
 
 /**
  * Mermaid's rendered SVG, for `innerHTML`. Mermaid sanitizes it in strict mode, and another pass with
