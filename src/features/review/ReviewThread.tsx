@@ -16,7 +16,7 @@
 
 import { ChevronDownIcon, ChevronRightIcon, KebabHorizontalIcon } from "@primer/octicons-react";
 import { memo, useCallback, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import { gql } from "@/api/client";
 import { gqlMutation } from "@/api/operation";
 import { ACTOR_FIELDS, REVIEW_COMMENT_FIELDS, type ReactionGroup, type ReviewComment, type ReviewThread } from "@/api/types";
@@ -35,6 +35,7 @@ import { useReactions } from "./useReactions";
 import "./review.css";
 import { copyText } from "@/lib/clipboard";
 import { tooltip } from "@/lib/tooltip";
+import { useUrlHash } from "@/lib/urlHash";
 
 export interface ReviewThreadViewProps {
   thread: ReviewThread;
@@ -83,7 +84,7 @@ export const ReviewThreadView = memo(function ReviewThreadView({ thread, owner, 
   const [open, setOpen] = useState<boolean | null>(null);
   const [resolving, setResolving] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const { hash } = useLocation();
+  const hash = useUrlHash();
   const targeted = thread.comments.nodes.some((c) => hash === `#${anchorPrefix}${c.databaseId}`);
   const expanded = open ?? (targeted || !thread.isResolved);
   const first = thread.comments.nodes[0];

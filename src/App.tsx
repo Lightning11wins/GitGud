@@ -32,6 +32,7 @@ import { ComparePage } from "./features/pull/ComparePage";
 import { PullPage } from "./features/pull/PullPage";
 import { RepoPage } from "./features/repo/RepoPage";
 import { useStore } from "./lib/store";
+import { UrlHashProvider } from "./lib/urlHash";
 
 export function App() {
   const { status } = useStore(auth);
@@ -45,23 +46,25 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Dashboard />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="settings/organizations" element={<OrganizationsPage />} />
-            <Route path=":owner" element={<OwnerPage />} />
-            <Route path=":owner/:repo" element={<RepoPage />} />
-            <Route path=":owner/:repo/issues" element={<RepoPage kind="issue" />} />
-            <Route path=":owner/:repo/pulls" element={<RepoPage kind="pr" />} />
-            <Route path=":owner/:repo/issues/new" element={<NewIssuePage />} />
-            <Route path=":owner/:repo/issues/:number" element={<IssuePage />} />
-            <Route path=":owner/:repo/pull/:number/*" element={<PullPage />} />
-            <Route path=":owner/:repo/compare/*" element={<ComparePage />} />
-            <Route path=":owner/:repo/compare" element={<ComparePage />} />
-            <Route path="*" element={<NotFound />} />
-          </Route>
-        </Routes>
+        <UrlHashProvider>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<Dashboard />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="settings/organizations" element={<OrganizationsPage />} />
+              <Route path=":owner" element={<OwnerPage />} />
+              <Route path=":owner/:repo" element={<RepoPage />} />
+              <Route path=":owner/:repo/issues" element={<RepoPage kind="issue" />} />
+              <Route path=":owner/:repo/pulls" element={<RepoPage kind="pr" />} />
+              <Route path=":owner/:repo/issues/new" element={<NewIssuePage />} />
+              <Route path=":owner/:repo/issues/:number" element={<IssuePage />} />
+              <Route path=":owner/:repo/pull/:number/*" element={<PullPage />} />
+              <Route path=":owner/:repo/compare/*" element={<ComparePage />} />
+              <Route path=":owner/:repo/compare" element={<ComparePage />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Routes>
+        </UrlHashProvider>
       </BrowserRouter>
     </QueryClientProvider>
   );
