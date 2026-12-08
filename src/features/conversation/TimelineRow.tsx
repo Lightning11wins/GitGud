@@ -98,7 +98,7 @@ export const TimelineRow = memo(function TimelineRow({ row, actions, threads }: 
   }
   return (
     <div className="tl-item event">
-      <EventRow item={item as EventItem} repo={`${actions.owner}/${actions.repo}`} pull={actions.kind === "pull"} />
+      <EventRow item={item as EventItem} repo={`${actions.owner}/${actions.repo}`} number={actions.number} pull={actions.kind === "pull"} />
     </div>
   );
 });

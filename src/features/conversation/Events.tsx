@@ -151,7 +151,8 @@ function humanize(typename: string) {
 const CLOSE_REASON: Record<string, string> = { COMPLETED: "as completed", NOT_PLANNED: "as not planned", DUPLICATE: "as a duplicate" };
 
 /** One-line timeline event. Unknown types fall back to a generic row. */
-export const EventRow = memo(function EventRow({ item, repo, pull }: { item: EventItem; repo: string; pull?: boolean }) {
+/** One timeline event on `repo`#`number`. */
+export const EventRow = memo(function EventRow({ item, repo, number, pull }: { item: EventItem; repo: string; number: number; pull?: boolean }) {
   const e = item;
   switch (e.__typename) {
     case "LabeledEvent":
@@ -254,7 +255,7 @@ export const EventRow = memo(function EventRow({ item, repo, pull }: { item: Eve
     case "ConnectedEvent":
     case "DisconnectedEvent":
       return (
-        <Row icon={LinkIcon} item={e} block={<div className="tl-event-ref"><SubjectLink s={e.source?.repository.nameWithOwner === repo && e.subject ? e.subject : e.source} repo={repo} /></div>}>
+        <Row icon={LinkIcon} item={e} block={<div className="tl-event-ref"><SubjectLink s={e.source?.repository.nameWithOwner === repo && e.source.number === number && e.subject ? e.subject : e.source} repo={repo} /></div>}>
           {e.__typename === "ConnectedEvent" ? "linked" : "removed a link to"} a {e.source?.__typename === "PullRequest" || e.subject?.__typename === "PullRequest" ? "pull request" : "issue"}
         </Row>
       );
