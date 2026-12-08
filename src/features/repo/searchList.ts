@@ -21,7 +21,7 @@ import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { ISSUE_HEADER_FIELDS, PULL_HEADER_FIELDS, SUBJECT_HEADER_FIELDS, type SubjectHeader } from "@/api/types";
 import { persistedData, queryClient } from "@/api/queryClient";
-import { narrowList } from "./localSearch";
+import { labelNames, narrowList } from "./localSearch";
 import { warmRows } from "./warmRows";
 
 /** A search result row: the shared header plus what only lists show. */
@@ -445,20 +445,27 @@ export function baseQuery(q: string): string {
   return stripToken(q, `${STATE_TOKEN}|is:(?:issue|pr|pull-request)|type:(?:issue|pr)|${SORT_TOKEN}`);
 }
 
-/** A qualifier's value: a quoted string or one word. `type:issue` and `type:pr` select a kind, not an issue type. */
+/**
+ * A qualifier's value: quoted strings and other text up to whitespace, like `bug,"good first issue"`.
+ * `type:issue` and `type:pr` select a kind, not an issue type.
+ */
 function valuePattern(name: string): string {
-  return `${name === "type" ? "(?!(?:issue|pr)(?:\\s|$))" : ""}(?:"[^"]*"|\\S+)`;
+  return `${name === "type" ? "(?!(?:issue|pr)(?:\\s|$))" : ""}(?:(?:"[^"]*"|[^\\s"])+|\\S+)`;
 }
 
-/** Values of the `name:` qualifiers in `q`, unquoted. Negated qualifiers (`-name:`) are skipped. */
+/** Values of the `name:` qualifiers in `q`, unquoted, with each label of a comma-separated list. Negated qualifiers (`-name:`) are skipped. */
 export function getQualifier(q: string, name: string): string[] {
   const re = new RegExp(`(?:^|\\s)${name}:(${valuePattern(name)})(?=\\s|$)`, "gi");
-  return [...q.matchAll(re)].map((m) => m[1].replace(/^"(.*)"$/, "$1"));
+  return [...q.matchAll(re)].flatMap((m) => (name === "label" && labelNames(m[1])) || [m[1].replace(/^"(.*)"$/, "$1")]);
 }
 
-/** `q` with its `name:` qualifiers replaced by one per value. */
+/** `q` with its `name:` qualifiers replaced by one per value. Throws for a value GitHub search can't quote. */
 export function setQualifier(q: string, name: string, values: string[]): string {
   const rest = stripToken(q, `${name}:${valuePattern(name)}`);
-  const added = values.map((v) => `${name}:${/[\s,"]/.test(v) ? `"${v}"` : v}`);
+  const added = values.map((v) => {
+    if (!/[\s,]/.test(v)) return `${name}:${v}`;
+    if (v.includes('"')) throw new Error(`Failed to search for ${name}:${v}: GitHub search can't quote a value with a double quote`);
+    return `${name}:"${v}"`;
+  });
   return [rest, ...added].filter(Boolean).join(" ");
 }

@@ -102,6 +102,17 @@ describe("qualifiers", () => {
     expect(setQualifier("is:open label:bug -label:x", "label", [])).toBe("is:open -label:x");
   });
 
+  it("reads each label of a comma-separated list", () => {
+    expect(getQualifier(`is:open label:bug,"good first issue" label:docs`, "label")).toEqual(["bug", "good first issue", "docs"]);
+    expect(setQualifier(`is:open label:bug,"good first issue"`, "label", ["bug"])).toBe("is:open label:bug");
+  });
+
+  it("writes values with quotes so they read back", () => {
+    expect(setQualifier("is:open", "label", [`5"`])).toBe(`is:open label:5"`);
+    expect(getQualifier(setQualifier("is:open", "label", [`5"`]), "label")).toEqual([`5"`]);
+    expect(() => setQualifier("is:open", "label", [`say "hi"`])).toThrow(`label:say "hi"`);
+  });
+
   it("leaves kind tokens out of issue types", () => {
     expect(getQualifier("type:issue type:Bug", "type")).toEqual(["Bug"]);
     expect(setQualifier("type:issue type:Bug", "type", ["Feature request"])).toBe(`type:issue type:"Feature request"`);

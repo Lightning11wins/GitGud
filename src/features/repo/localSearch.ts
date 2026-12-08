@@ -63,7 +63,7 @@ const NAMED = new Map<string, (i: ListItem) => (string | undefined)[]>(Object.en
 } satisfies Record<string, (i: ListItem) => (string | undefined)[]>));
 
 /** A `label:` value's names: comma-separated, each plain or quoted. Undefined for other syntax. */
-function labelNames(value: string): string[] | undefined {
+export function labelNames(value: string): string[] | undefined {
   if (!/^(?:"[^"]*"|[^",]+)(?:,(?:"[^"]*"|[^",]+))*$/.test(value)) return undefined;
   return [...value.matchAll(/"([^"]*)"|([^",]+)/g)].map((m) => m[1] ?? m[2]);
 }
