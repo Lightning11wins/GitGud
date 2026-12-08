@@ -150,8 +150,7 @@ function humanize(typename: string) {
 
 const CLOSE_REASON: Record<string, string> = { COMPLETED: "as completed", NOT_PLANNED: "as not planned", DUPLICATE: "as a duplicate" };
 
-/** One-line timeline event. Unknown types fall back to a generic row. */
-/** One timeline event on `repo`#`number`. */
+/** One-line timeline event on `repo`#`number`. Unknown types fall back to a generic row. */
 export const EventRow = memo(function EventRow({ item, repo, number, pull }: { item: EventItem; repo: string; number: number; pull?: boolean }) {
   const e = item;
   switch (e.__typename) {
