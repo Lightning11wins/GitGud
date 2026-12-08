@@ -35,7 +35,7 @@ export function wrap(value: string, start: number, end: number, before: string, 
 
 /** Adds `prefix(i)` to each selected line, or removes it when every line already has it. */
 export function prefixLines(value: string, start: number, end: number, prefix: (i: number) => string, match: RegExp): Edit {
-  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+  const lineStart = start === 0 ? 0 : value.lastIndexOf("\n", start - 1) + 1;
   let lineEnd = value.indexOf("\n", end > start && value[end - 1] === "\n" ? end - 1 : end);
   if (lineEnd < 0) lineEnd = value.length;
   const lines = value.slice(lineStart, lineEnd).split("\n");

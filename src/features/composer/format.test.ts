@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, expect, it } from "vitest";
-import { pasteLink } from "./format";
+import { pasteLink, prefixLines } from "./format";
 
 describe("pasteLink", () => {
   const value = "See the docs for details.";
@@ -40,5 +40,13 @@ describe("pasteLink", () => {
     const v = "Go to https://example.com now";
     const s = v.indexOf("https");
     expect(pasteLink(v, s, s + "https://example.com".length, "https://github.com")).toBeNull();
+  });
+});
+
+describe("prefixLines", () => {
+  it("quotes the empty first line of text that starts with a newline", () => {
+    const value = "\nSecond paragraph";
+    const edit = prefixLines(value, 0, 0, () => "> ", /^> ?/);
+    expect(value.slice(0, edit.start) + edit.text + value.slice(edit.end)).toBe("> \nSecond paragraph");
   });
 });
