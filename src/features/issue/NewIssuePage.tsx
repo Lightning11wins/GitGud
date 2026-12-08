@@ -109,7 +109,7 @@ export function NewIssuePage() {
           onPick={(t) => setParams(t ? { template: t.filename } : { blank: "1" })}
         />
       ) : (
-        <NewIssueForm key={template?.filename ?? "blank"} owner={owner} repo={repo} data={r} template={template} params={params} />
+        <NewIssueForm key={`${owner}/${repo}:${template?.filename ?? "blank"}`} owner={owner} repo={repo} data={r} template={template} params={params} />
       )}
     </div>
   );
