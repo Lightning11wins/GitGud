@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { useQuery } from "@tanstack/react-query";
-import { gql, gqlAll, type PageInfo } from "@/api/client";
+import { gql, gqlAll, mapLimit, type PageInfo } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { queryClient } from "@/api/queryClient";
@@ -43,6 +43,9 @@ const THREAD_COMMENTS_QUERY = gqlQuery("ReviewThreadComments", "$id: ID!, $after
     }
   `);
 
+/** Threads whose remaining comments load at once, so a PR with many long threads doesn't trip GitHub's secondary rate limits. */
+const COMMENT_FETCHES = 4;
+
 type ThreadsData = {
   repository: { pullRequest: { reviewThreads: { pageInfo: PageInfo; nodes: (ReviewThread | null)[] } } };
 };
@@ -57,17 +60,17 @@ export async function fetchReviewThreads(owner: string, repo: string, number: nu
   });
   // Threads deleted between the list and their comments' pages.
   const deleted = new Set<string>();
-  await Promise.all(
-    threads
-      .filter((t) => t.comments.totalCount > t.comments.nodes.length)
-      .map(async (t) => {
-        t.comments.nodes = await gqlAll(async (after) => {
-          const d = await gql<CommentsData>(THREAD_COMMENTS_QUERY, { id: t.id, after });
-          if (d.node) return d.node.comments;
-          deleted.add(t.id);
-          return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
-        });
-      }),
+  await mapLimit(
+    threads.filter((t) => t.comments.totalCount > t.comments.nodes.length),
+    COMMENT_FETCHES,
+    async (t) => {
+      t.comments.nodes = await gqlAll(async (after) => {
+        const d = await gql<CommentsData>(THREAD_COMMENTS_QUERY, { id: t.id, after });
+        if (d.node) return d.node.comments;
+        deleted.add(t.id);
+        return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
+      });
+    },
   );
   return threads.filter((t) => !deleted.has(t.id));
 }

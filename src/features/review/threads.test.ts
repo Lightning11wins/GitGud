@@ -35,4 +35,19 @@ describe("fetchReviewThreads", () => {
     };
     expect((await fetchReviewThreads("acme", "app", 7)).map((t) => t.id)).toEqual(["PRRT_kept"]);
   });
+
+  it("loads at most 4 long threads' comments at once", async () => {
+    const threads = Array.from({ length: 12 }, (_, i) => thread(`PRRT_${i}`, 15));
+    let active = 0;
+    let peak = 0;
+    github.gql = async (op, vars) => {
+      if (op.name === "ReviewThreads") return { repository: { pullRequest: { reviewThreads: { pageInfo: done, nodes: threads } } } };
+      peak = Math.max(peak, ++active);
+      await new Promise((r) => setTimeout(r, 1));
+      active--;
+      return { node: { comments: { pageInfo: done, nodes: [{ id: `${vars.id}_c1` }] } } };
+    };
+    expect(await fetchReviewThreads("acme", "app", 7)).toHaveLength(12);
+    expect(peak).toBe(4);
+  });
 });
