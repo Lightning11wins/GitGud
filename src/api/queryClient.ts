@@ -43,10 +43,22 @@ const persister = experimental_createQueryPersister<PersistedQuery>({
   prefix: "q",
 });
 
+/** Bumps whenever the cache is cleared, so results of requests sent before can be dropped. */
+let generation = 0;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      persister: persister.persisterFn,
+      // Results of requests sent before the cache was cleared may belong to another account.
+      persister: (queryFn, context, query) => {
+        const sent = generation;
+        const fetchFresh: typeof queryFn = async (ctx) => {
+          const data = await queryFn(ctx);
+          if (sent !== generation) throw new Error(`Failed to load ${query.queryHash}: the cache was cleared while it loaded`);
+          return data;
+        };
+        return persister.persisterFn(fetchFresh, context, query);
+      },
       // Data this recent, like a prefetch just before a click, needs no refetch on mount.
       staleTime: 10_000,
       gcTime: 1000 * 60 * 30,
@@ -90,7 +102,10 @@ export function readRecent(): Promise<{ apply: () => void }> {
   );
 }
 
+/** Empties the cache in memory and in IndexedDB. Requests in flight are cancelled, and their results never stored. */
 export async function clearCache() {
+  generation++;
+  await queryClient.cancelQueries();
   queryClient.clear();
   await clear(cacheDb);
 }

@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("idb-keyval", () => ({ createStore: () => undefined, get: async () => undefined, set: async () => {}, del: async () => {}, clear: async () => {} }));
 
-const { auth } = await import("@/auth/token");
+const { auth, signOut } = await import("@/auth/token");
 const { clearRateLimits, mergeRateLimits, rateLimits, recordRateLimit } = await import("./rateLimit");
 
 const now = 1_700_000_000_000;
@@ -89,6 +89,13 @@ describe("account changes", () => {
     auth.set({ status: "signed-in", token: "a2", viewer: viewer("alice") });
     expect(rateLimits.get().core?.remaining).toBe(10);
     auth.set({ status: "signed-in", token: "b", viewer: viewer("bob") });
+    expect(rateLimits.get()).toEqual({});
+  });
+
+  it("forgets every reading on sign-out", async () => {
+    auth.set({ status: "signed-in", token: "a", viewer: viewer("alice") });
+    mergeRateLimits({ core: { remaining: 10, limit: 5000, reset } });
+    await signOut();
     expect(rateLimits.get()).toEqual({});
   });
 });

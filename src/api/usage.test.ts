@@ -67,6 +67,19 @@ describe("usage", () => {
     ]);
   });
 
+  it("forgets every tab's usage on sign-out", async () => {
+    const first = await openTab();
+    first.recordUsage("octocat", "graphql", "PullMeta", { points: 2 });
+    vi.advanceTimersByTime(1000);
+    const second = await openTab();
+    second.recordUsage("octocat", "graphql", "PullMeta", { points: 3 });
+    const { signOut } = await import("@/auth/token");
+    await signOut();
+    expect(second.usageEntries("octocat")).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(Object.keys(localStorage)).toEqual([]);
+  });
+
   it("forgets usage after 24 hours", async () => {
     const first = await openTab();
     first.recordUsage("octocat", "graphql", "PullMeta", { points: 2 });

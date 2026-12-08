@@ -18,7 +18,7 @@ import { CheckIcon, CommentIcon, GitPullRequestIcon, IssueOpenedIcon, LinkExtern
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { rateLimits } from "@/api/rateLimit";
-import { auth, signOut } from "@/auth/token";
+import { auth, onEraseLocalData, signOut } from "@/auth/token";
 import { copyText } from "@/lib/clipboard";
 import { hasBadName, isValidName, repoPath, toGitHubUrl } from "@/lib/githubUrl";
 import { useHotkey } from "@/lib/hotkeys";
@@ -44,6 +44,13 @@ export function useRepoFromPath(): { owner: string; repo: string } | null {
 }
 
 const LIST_QUERY_KEY = "gitgud:list-queries";
+onEraseLocalData(() => {
+  try {
+    sessionStorage.removeItem(LIST_QUERY_KEY);
+  } catch {
+    // Storage blocked, so nothing was saved.
+  }
+});
 
 /** Last search string of each repo's issue and PR lists, keyed by `owner/repo:issues` or `owner/repo:pulls`. */
 function readListQueries(): Record<string, string> {

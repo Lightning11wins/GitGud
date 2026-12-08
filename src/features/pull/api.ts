@@ -21,7 +21,7 @@ import { keys } from "@/api/keys";
 import { registerPathPrefetcher, registerPrefetcher, speculate } from "@/api/prefetch";
 import { queryClient } from "@/api/queryClient";
 import { ACTOR_FIELDS, PULL_HEADER_FIELDS, SUBJECT_META_FIELDS, type Actor, type SubjectMeta } from "@/api/types";
-import { getToken } from "@/auth/token";
+import { getToken, onEraseLocalData } from "@/auth/token";
 import { prefetchTimeline } from "@/features/conversation/timeline";
 import { prefetchReviewThreads } from "@/features/review/threads";
 import type { IssueRef } from "@/features/sidebar/data";
@@ -183,6 +183,7 @@ interface RawPullResponse {
 
 /** Repos where the token can't read check runs, so later loads skip straight to the query without checks. */
 const checksForbiddenRepos = new Set<string>();
+onEraseLocalData(() => checksForbiddenRepos.clear());
 
 function isChecksForbidden(e: unknown): boolean {
   if (!(e instanceof GitHubError) || !e.errors?.length) return false;

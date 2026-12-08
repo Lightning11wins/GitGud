@@ -47,6 +47,7 @@ export function Settings() {
   const qc = useQueryClient();
   const [usage, setUsage] = useState<number>();
   const [persisted, setPersisted] = useState<boolean>();
+  const [eraseData, setEraseData] = useState(true);
 
   const refresh = () => {
     storageUsage().then(setUsage);
@@ -150,8 +151,12 @@ export function Settings() {
         <p>
           Signed in as <strong>{viewer?.login}</strong>.
         </p>
-        <button className="btn danger" onClick={() => signOut()}>
-          Sign out and erase local data
+        <label className="row" style={{ gap: 6, marginBottom: 8 }}>
+          <input type="checkbox" checked={eraseData} onChange={(e) => setEraseData(e.target.checked)} />
+          Erase cached data, drafts, and API usage from this browser.
+        </label>
+        <button className="btn danger" onClick={() => signOut({ eraseData })}>
+          Sign out
         </button>
       </section>
     </div>

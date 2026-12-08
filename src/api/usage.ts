@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import { onEraseLocalData } from "@/auth/token";
 import { createStore } from "@/lib/store";
 import type { RateLimits } from "./rateLimit";
 
@@ -159,6 +160,19 @@ try {
 } catch {
   // Storage blocked.
 }
+onEraseLocalData(() => {
+  own.clear();
+  dirty.clear();
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  try {
+    const saved = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((key) => key?.startsWith(PREFIX));
+    saved.forEach((key) => localStorage.removeItem(key!));
+  } catch {
+    // Storage blocked, so nothing was saved.
+  }
+  bump();
+});
 globalThis.addEventListener?.("pagehide", () => {
   if (dirty.size) save();
 });

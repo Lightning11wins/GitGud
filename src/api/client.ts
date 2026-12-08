@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { auth, tokenRejected, type AuthState } from "@/auth/token";
+import { auth, onEraseLocalData, tokenRejected, type AuthState } from "@/auth/token";
 import { COST_FIELD, gqlDocument, type Operation } from "./operation";
 import { recordRateLimit, recordRequest } from "./rateLimit";
 import { recordUsage, restOperationName, type UsageResource } from "./usage";
@@ -48,6 +48,7 @@ function authHeaders(session: AuthState): Record<string, string> {
 
 /** OAuth scopes from the last response, for the token that made it. */
 let lastScopes: { token: string; scopes: string[] | null } | undefined;
+onEraseLocalData(() => (lastScopes = undefined));
 
 function recordScopes(session: AuthState, headers: Headers) {
   const header = headers.get("x-oauth-scopes");

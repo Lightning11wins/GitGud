@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import { onEraseLocalData } from "@/auth/token";
 import { gqlPartial } from "./client";
 import { gqlQuery } from "./operation";
 
@@ -24,6 +25,7 @@ const REUSE_MS = 4 * 60_000;
 const BATCH = 100;
 
 const loads = new Map<string, Promise<string | undefined>>();
+onEraseLocalData(() => loads.clear());
 let queued: { id: string; resolve: (html: string | undefined) => void }[] = [];
 
 async function flush() {

@@ -26,13 +26,17 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installLinkPrefetch } from "./api/prefetch";
 import { startWarmUp } from "./api/warmUp";
 import { collectCacheGarbage, readRecent } from "./api/queryClient";
-import { getToken, loadAuth } from "./auth/token";
+import { auth, loadAuth } from "./auth/token";
 import { installClickGuard } from "./lib/clickGuard";
 import { installTooltips } from "./lib/tooltip";
 
 const recent = readRecent();
 void loadAuth().then(async () => {
-  if (getToken()) (await recent).apply();
+  const session = auth.get();
+  if (!session.token) return;
+  const { apply } = await recent;
+  // Signing out or in as someone else meanwhile makes these lists another session's.
+  if (auth.get() === session) apply();
 });
 startWarmUp();
 installLinkPrefetch();

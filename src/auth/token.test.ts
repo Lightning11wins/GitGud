@@ -32,7 +32,7 @@ vi.mock("idb-keyval", () => ({
   entries: async (s: string) => [...store(s).entries()],
 }));
 
-const { auth, loadAuth, signIn, signOut, tokenRejected } = await import("./token");
+const { auth, loadAuth, onEraseLocalData, signIn, signOut, tokenRejected } = await import("./token");
 const { drafts } = await import("@/lib/drafts");
 
 const viewer = (login: string) => ({ login, name: null, avatarUrl: "", url: "" });
@@ -124,3 +124,59 @@ describe("token storage", () => {
     expect(auth.get()).toMatchObject({ status: "signed-out", rejected: { login: "alice" } });
   });
 });
+
+describe("signing out", () => {
+  const erased = vi.fn();
+  onEraseLocalData(erased);
+
+  beforeEach(async () => {
+    stores.clear();
+    mockViewer("alice");
+    await signIn("t1");
+    await drafts.set("k", "draft");
+    erased.mockClear();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("erases drafts and every registered module's data by default", async () => {
+    await signOut();
+    expect(auth.get()).toMatchObject({ status: "signed-out", token: null });
+    expect(await drafts.get("k")).toBeUndefined();
+    expect(erased).toHaveBeenCalled();
+    expect([...store("gitgud-auth").keys()]).toEqual([]);
+  });
+
+  it("can keep local data for the same user, without saying GitHub rejected the token", async () => {
+    await signOut({ eraseData: false });
+    expect(auth.get().rejected).toBeFalsy();
+    expect(store("gitgud-auth").has("token")).toBe(false);
+    await loadAuth();
+    expect(auth.get()).toMatchObject({ status: "signed-out", token: null, rejected: null });
+    await signIn("t2");
+    expect(await drafts.get("k")).toBe("draft");
+    expect(erased).not.toHaveBeenCalled();
+  });
+
+  it("erases kept data when another user signs in", async () => {
+    await signOut({ eraseData: false });
+    mockViewer("bob");
+    await signIn("t3");
+    expect(await drafts.get("k")).toBeUndefined();
+    expect(erased).toHaveBeenCalled();
+  });
+
+  it("never stores a request's result in the cache after another user signs in", async () => {
+    const { queryClient } = await import("@/api/queryClient");
+    let finish!: (data: string) => void;
+    const loading = queryClient.fetchQuery({ queryKey: ["issue", "alice", "secret", 1], queryFn: () => new Promise<string>((resolve) => (finish = resolve)) }).catch(() => {});
+    await signOut({ eraseData: false });
+    mockViewer("bob");
+    await signIn("t3");
+    finish("alice's private issue");
+    await loading;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(queryClient.getQueryData(["issue", "alice", "secret", 1])).toBeUndefined();
+    expect([...store("gitgud-cache").values()]).toEqual([]);
+  });
+});
+

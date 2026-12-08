@@ -18,6 +18,7 @@ import { hashKey, useQuery, type Query, type QueryKey } from "@tanstack/react-qu
 import { GitHubError, gql, gqlPartial, mapLimit, type PageInfo } from "@/api/client";
 import { keys } from "@/api/keys";
 import { persistedData, persistQueryData, queryClient } from "@/api/queryClient";
+import { onEraseLocalData } from "@/auth/token";
 import type { SubjectKind } from "@/api/prefetch";
 import type { ReactionGroup } from "@/api/types";
 import * as q from "./queries";
@@ -62,6 +63,7 @@ interface Subject {
 
 /** False once GitHub refuses project events for lacking the read:project scope (classic tokens). */
 let projectsReadable = true;
+onEraseLocalData(() => (projectsReadable = true));
 
 function isProjectScopeError(e: unknown): boolean {
   return e instanceof GitHubError && e.message.includes("read:project");

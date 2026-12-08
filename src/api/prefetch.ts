@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import { onEraseLocalData } from "@/auth/token";
 import { toAppPath } from "@/lib/githubUrl";
 import { settings } from "@/lib/settings";
 import { isRateLimitLow, type RateLimits } from "./rateLimit";
@@ -38,6 +39,7 @@ const REPEAT_MS = 60_000;
 const prefetchers: Record<SubjectKind, Prefetcher[]> = { issue: [], pull: [] };
 const pathPrefetchers: [RegExp, PathPrefetcher][] = [];
 const recent = new Map<string, number>();
+onEraseLocalData(() => recent.clear());
 type Lane = keyof typeof MAX_RUNNING;
 type Task = { key: string; resource: Resource; run: () => Promise<unknown> };
 const queues: Record<Lane, Task[]> = { press: [], intent: [], background: [] };

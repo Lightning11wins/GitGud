@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import { onEraseLocalData } from "@/auth/token";
+
 type Mermaid = (typeof import("mermaid"))["default"];
 
 let lib: Promise<Mermaid> | undefined;
@@ -21,6 +23,10 @@ let queue: Promise<unknown> = Promise.resolve();
 let nextId = 0;
 const pending = new Map<string, Promise<string>>();
 const done = new Map<string, string>();
+onEraseLocalData(() => {
+  pending.clear();
+  done.clear();
+});
 
 const cacheKey = (source: string, dark: boolean) => `${dark ? "dark" : "light"}\n${source}`;
 

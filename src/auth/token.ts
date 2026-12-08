@@ -88,10 +88,10 @@ async function readToken(): Promise<string | undefined> {
 
 export async function loadAuth() {
   try {
-    const [token, viewer] = await Promise.all([readToken(), get<Viewer>("viewer", authDb)]);
+    const [token, viewer, signedOut] = await Promise.all([readToken(), get<Viewer>("viewer", authDb), get<boolean>("signedOut", authDb)]);
     if (token && viewer) auth.set({ status: "signed-in", token, viewer });
-    // A stored viewer without a token means GitHub rejected it; the cache and drafts are still theirs.
-    else auth.set({ status: "signed-out", token: null, viewer: null, rejected: viewer ?? null });
+    // A stored viewer without a token means GitHub rejected it, unless they signed out keeping their cache and drafts.
+    else auth.set({ status: "signed-out", token: null, viewer: null, rejected: signedOut ? null : (viewer ?? null) });
   } catch {
     auth.set({ status: "signed-out", token: null, viewer: null });
   }
@@ -120,28 +120,47 @@ export async function signIn(token: string) {
       throw new Error(`Failed to sign in: the previous account's data couldn't be erased from this browser (${e instanceof Error ? e.message : e}).`, { cause: e });
     });
   }
-  await Promise.all([saveToken(token), set("viewer", viewer, authDb)]);
+  await Promise.all([saveToken(token), set("viewer", viewer, authDb), del("signedOut", authDb)]);
   auth.set({ status: "signed-in", token, viewer });
   // Best effort: keep the cache from being evicted under storage pressure.
   navigator.storage?.persist?.().catch(() => {});
 }
 
-export async function signOut() {
+/**
+ * Signs out, stopping requests at once. With `eraseData`, also erases the cache, drafts, and API usage
+ * from this browser; without it, they stay for this user to sign in again, and another user still starts clean.
+ */
+export async function signOut({ eraseData = true }: { eraseData?: boolean } = {}) {
   // Drop the token first so in-flight requests can't persist into the wiped cache.
   const session: AuthState = { status: "signed-out", token: null, viewer: null };
   auth.set(session);
   try {
-    await Promise.all([del("token", authDb), del("key", authDb), del("viewer", authDb)]);
-    await clearLocalData();
+    if (eraseData) {
+      await Promise.all([del("token", authDb), del("key", authDb), del("viewer", authDb), del("signedOut", authDb)]);
+      await clearLocalData();
+    } else {
+      const { queryClient } = await import("@/api/queryClient");
+      await Promise.all([del("token", authDb), del("key", authDb), set("signedOut", true, authDb), queryClient.cancelQueries()]);
+    }
   } catch (e) {
-    const message = `Failed to erase your token, cache, or drafts from this browser: ${e instanceof Error ? e.message : e}. Clear this site's data in the browser's settings.`;
+    const what = eraseData ? "your token, cache, or drafts" : "your token";
+    const message = `Failed to erase ${what} from this browser: ${e instanceof Error ? e.message : e}. Clear this site's data in the browser's settings.`;
     if (auth.get() === session) auth.set({ ...session, eraseError: message });
   }
 }
 
+/** Erasers of account data kept outside the cache and drafts, registered by the modules that keep it. */
+const erasers: (() => void)[] = [];
+
+/** Registers `erase` to forget the signed-in account's data whenever this browser's local data is erased. */
+export function onEraseLocalData(erase: () => void) {
+  erasers.push(erase);
+}
+
+/** Erases every account's data from this browser and memory: the cache, drafts, and whatever modules registered. */
 async function clearLocalData() {
   const [{ clearCache }, { drafts }] = await Promise.all([import("@/api/queryClient"), import("@/lib/drafts")]);
-  await Promise.all([clearCache(), drafts.clearAll()]);
+  await Promise.all([clearCache(), drafts.clearAll(), ...erasers.map(async (erase) => erase())]);
 }
 
 /**

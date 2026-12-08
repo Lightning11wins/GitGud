@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { auth } from "@/auth/token";
+import { auth, onEraseLocalData } from "@/auth/token";
 import { createStore } from "@/lib/store";
 
 export interface RateLimitState {
@@ -90,6 +90,16 @@ export function mergeRateLimits(updates: RateLimits | Windows) {
 export function clearRateLimits() {
   commit({});
 }
+
+onEraseLocalData(() => {
+  viewerLogin = undefined;
+  clearRateLimits();
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Storage blocked, so nothing was saved.
+  }
+});
 
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
