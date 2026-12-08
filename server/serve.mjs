@@ -22,6 +22,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 
 const args = Object.fromEntries(
@@ -29,7 +30,7 @@ const args = Object.fromEntries(
 );
 const PORT = Number(args.port ?? process.env.PORT ?? 4483);
 const HOST = args.host ?? process.env.HOST ?? "127.0.0.1";
-const ROOT = resolve(args.dir ?? new URL("../dist", import.meta.url).pathname);
+const ROOT = resolve(args.dir ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const CERT = args.cert ?? process.env.TLS_CERT;
 const KEY = args.key ?? process.env.TLS_KEY;
 if (!CERT !== !KEY) {
@@ -101,8 +102,9 @@ async function load(path) {
   return entry;
 }
 
-async function resolveFile(urlPath) {
-  const safe = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
+/** The file under ROOT that the decoded `path` names, or null when there's none. */
+async function resolveFile(path) {
+  const safe = normalize(path).replace(/^(\.\.[/\\])+/, "");
   const file = join(ROOT, safe);
   if (!file.startsWith(ROOT + sep)) return null;
   try {
@@ -116,9 +118,17 @@ async function resolveFile(urlPath) {
 async function handle(req, res) {
   try {
     const url = new URL(req.url ?? "/", "http://x");
-    // Page navigations fall back to the SPA, including repo paths with dots like /vercel/next.js.
-    const isPage = !extname(url.pathname) || String(req.headers.accept ?? "").includes("text/html");
-    const file = (await resolveFile(url.pathname)) ?? (isPage ? join(ROOT, "index.html") : null);
+    let path;
+    try {
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      res.writeHead(400, TEXT_HEADERS).end(`Failed to serve ${req.url}: malformed percent-encoding`);
+      return;
+    }
+    // Page navigations fall back to the SPA, including repo paths with dots like /vercel/next.js. Missing assets don't.
+    const isAsset = url.pathname.startsWith("/assets/");
+    const isPage = !isAsset && (!extname(url.pathname) || String(req.headers.accept ?? "").includes("text/html"));
+    const file = (await resolveFile(path)) ?? (isPage ? join(ROOT, "index.html") : null);
     if (!file) {
       res.writeHead(404, TEXT_HEADERS).end("Not found");
       return;
