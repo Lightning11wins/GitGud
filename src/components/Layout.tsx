@@ -27,6 +27,7 @@ import { useStore } from "@/lib/store";
 import { Avatar } from "./Avatar";
 import { CrumbMenu } from "./CrumbMenu";
 import { Dialog } from "./Dialog";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { NotFound } from "./NotFound";
 import { Popover } from "./Popover";
 import { JumpBox } from "./JumpBox";
@@ -184,7 +185,7 @@ export function Layout() {
         </div>
       </header>
       <main className={`app-main ${wide ? "wide" : ""}`}>
-        {badName ? <NotFound /> : <Outlet />}
+        <ErrorBoundary resetKey={pathname}>{badName ? <NotFound /> : <Outlet />}</ErrorBoundary>
       </main>
       {help && <ShortcutsDialog onClose={() => setHelp(false)} />}
     </>

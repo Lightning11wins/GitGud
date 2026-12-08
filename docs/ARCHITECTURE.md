@@ -11,7 +11,7 @@ src/
   api/          client.ts (gql, gqlPartial, rest, restAll, gqlAll, mapLimit), operation.ts (gqlQuery, gqlMutation), queryClient.ts (cache), keys.ts, types.ts, rateLimit.ts, warmUp.ts
   auth/         token storage + login screen
   components/   shared UI: Layout, Avatar, Button styles, StateBadge, IssueLabel, RelativeTime, Markdown,
-                Popover, Dialog, SelectMenu, Spinner, ErrorBanner
+                Popover, Dialog, SelectMenu, Spinner, ErrorBanner, ErrorBoundary
   lib/          store (tiny observable), hotkeys, tooltip, drafts, theme, settings, time, githubUrl
   styles/       base.css (Primer-like tokens + primitives), markdown.css
   features/

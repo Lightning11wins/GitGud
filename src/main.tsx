@@ -22,6 +22,7 @@ import "./styles/base.css";
 import "./styles/markdown.css";
 import "./lib/theme";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installLinkPrefetch } from "./api/prefetch";
 import { startWarmUp } from "./api/warmUp";
 import { collectCacheGarbage, readRecent } from "./api/queryClient";
@@ -41,6 +42,8 @@ setTimeout(() => collectCacheGarbage().catch(() => {}), 10_000);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
