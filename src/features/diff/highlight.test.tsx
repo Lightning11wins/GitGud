@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PRI_VISIBLE, useTokens } from "./highlight";
 import type { WorkerRequest, WorkerResponse } from "./highlight.worker";
@@ -50,6 +50,26 @@ const requests = (w: FakeWorker) => w.posted.filter((m) => m.type === "hl");
 afterEach(cleanup);
 
 describe("useTokens", () => {
+  it("highlights every file of a PR with more files than the cache holds", () => {
+    const keys = Array.from({ length: 900 }, (_, i) => `pr-1:src/file${i}.ts:R`);
+    const seen = new Map<string, unknown>();
+    function File({ k }: { k: string }) {
+      seen.set(k, useTokens(k, "typescript", () => "let x = 1;", PRI_VISIBLE));
+      return null;
+    }
+    render(
+      <>
+        {keys.map((k) => (
+          <File key={k} k={k} />
+        ))}
+      </>,
+    );
+    const w = current();
+    expect(w.posted.filter((m) => m.type === "cancel")).toEqual([]);
+    for (const m of requests(w)) w.reply(m.id, 1);
+    expect(keys.filter((k) => !seen.get(k))).toEqual([]);
+  });
+
   it("shows plain text when the worker crashes, then highlights with a new worker", () => {
     const code = () => "const a = 1;\nconst b = 2;";
     const first = renderHook(() => useTokens("pr-2:src/a.ts:R", "typescript", code, PRI_VISIBLE));

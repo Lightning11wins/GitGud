@@ -121,7 +121,6 @@ function request(key: string, lang: string, code: () => string, pri: number): En
     byId.set(e.id, e);
     post({ type: "hl", id: e.id, lang, code: text, pri });
   }
-  evict();
   return e;
 }
 
@@ -131,24 +130,23 @@ function request(key: string, lang: string, code: () => string, pri: number): En
  */
 export function useTokens(key: string | null, lang: string | null, code: () => string, pri: number): Tokens | null | undefined {
   const [, force] = useState(0);
-  const entry = key && lang ? request(key, lang, code, pri) : null;
-  const pending = entry?.tokens === undefined;
-  const visible = pri >= PRI_VISIBLE;
+  // Requests wait for the effect, so an entry is subscribed before anything can evict it.
+  const shown = key && lang ? entries.get(key) : undefined;
+  const tokens = shown?.tokens;
   useEffect(() => {
-    if (!entry || !visible) return;
-    entry.holders++;
-    return () => {
-      entry.holders--;
-    };
-  }, [entry, visible]);
-  useEffect(() => {
-    if (!entry || !pending) return;
+    if (!key || !lang) return;
+    const entry = request(key, lang, code, pri);
+    const visible = pri >= PRI_VISIBLE;
     const l = () => force((n) => n + 1);
-    if (entry.tokens !== undefined) return l();
-    entry.listeners.add(l);
+    if (visible) entry.holders++;
+    if (entry.tokens === undefined) entry.listeners.add(l);
+    evict();
+    if (entry.tokens !== tokens) l();
     return () => {
+      if (visible) entry.holders--;
       entry.listeners.delete(l);
     };
-  }, [entry, pending]);
-  return entry ? entry.tokens : null;
+    // `key` names the code, so a new `code` closure alone needs no new request.
+  }, [key, lang, pri, shown, tokens]);
+  return key && lang ? tokens : null;
 }
