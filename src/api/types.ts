@@ -69,6 +69,7 @@ export interface ReactionGroup {
 }
 
 export const REACTION_FIELDS = `reactionGroups { content viewerHasReacted reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }`;
+export const REACTION_COUNT_FIELDS = `reactionGroups { content viewerHasReacted reactors { totalCount } }`;
 
 export type IssueState = "OPEN" | "CLOSED";
 export type IssueStateReason = "COMPLETED" | "NOT_PLANNED" | "DUPLICATE" | "REOPENED" | null;
@@ -199,22 +200,26 @@ export interface ReviewComment {
   replyTo: { id: string } | null;
 }
 
-export const REVIEW_COMMENT_FIELDS = `
+const REVIEW_COMMENT_BASE_FIELDS = `
   id databaseId author { ${ACTOR_FIELDS} } authorAssociation body bodyHTML createdAt lastEditedAt url
   diffHunk state isMinimized minimizedReason viewerCanUpdate viewerCanDelete viewerCanReact
-  ${REACTION_FIELDS}
   pullRequestReview { id state }
   replyTo { id }
 `;
 
+export const REVIEW_COMMENT_FIELDS = `
+  ${REVIEW_COMMENT_BASE_FIELDS}
+  ${REACTION_FIELDS}
+`;
+
 /**
- * Review thread fields with the thread's first 10 comments; fetch longer threads' rest separately.
- * GitHub prices a query by the nodes its `first:` limits allow, and this limit multiplies each
- * comment's reactors, so a page of 100 threads costs 11 points here and 101 at `first: 100`.
+ * Review thread fields with the first 100 comments and reaction counts without reactor logins.
+ * Selecting `reactors(first:)` here multiplies by threads and comments, so callers fetch reactor
+ * logins separately for comments with reactions from others.
  */
 export const REVIEW_THREAD_FIELDS = `
   id path line originalLine startLine originalStartLine diffSide startDiffSide
   isResolved isOutdated isCollapsed subjectType viewerCanResolve viewerCanUnresolve viewerCanReply
   resolvedBy { ${ACTOR_FIELDS} }
-  comments(first: 10) { totalCount nodes { ${REVIEW_COMMENT_FIELDS} } }
+  comments(first: 100) { totalCount nodes { ${REVIEW_COMMENT_BASE_FIELDS} ${REACTION_COUNT_FIELDS} } }
 `;

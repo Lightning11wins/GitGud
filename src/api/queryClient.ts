@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { QueryClient, hashKey, type QueryKey } from "@tanstack/react-query";
+import { QueryClient, hashKey, type Query, type QueryKey } from "@tanstack/react-query";
 import { experimental_createQueryPersister, type PersistedQuery } from "@tanstack/query-persist-client-core";
 import { clear, createStore, del, entries, get, getMany, keys as storedKeys, promisifyRequest, set } from "idb-keyval";
 import { getToken } from "@/auth/token";
@@ -160,6 +160,25 @@ export async function probeThenLoad<T extends { stamp: string }>(
     return load(Promise.resolve(stamp));
   }
   return load(probe());
+}
+
+/** Resolves when `query` stops fetching, after 15s, or when `signal` aborts. */
+export function waitForIdle(query: Query, signal?: AbortSignal): Promise<void> {
+  if (query.state.fetchStatus !== "fetching" || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      unsubscribe();
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const unsubscribe = queryClient.getQueryCache().subscribe((e) => {
+      if (e.query === query && query.state.fetchStatus !== "fetching") done();
+    });
+    const timer = setTimeout(done, 15_000);
+    signal?.addEventListener("abort", done, { once: true });
+    if (query.state.fetchStatus !== "fetching") done();
+  });
 }
 
 export async function persistedData<T>(key: QueryKey): Promise<T | undefined> {

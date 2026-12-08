@@ -14,10 +14,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { hashKey, useQuery, type Query, type QueryKey } from "@tanstack/react-query";
+import { hashKey, useQuery, type QueryKey } from "@tanstack/react-query";
 import { GitHubError, gql, gqlPartial, mapLimit, type PageInfo } from "@/api/client";
 import { keys } from "@/api/keys";
-import { FRESH_MS, persistedData, persistQueryData, queryClient } from "@/api/queryClient";
+import { FRESH_MS, persistedData, persistQueryData, queryClient, waitForIdle } from "@/api/queryClient";
 import { onEraseLocalData } from "@/auth/token";
 import type { SubjectKind } from "@/api/prefetch";
 import type { ReactionGroup } from "@/api/types";
@@ -250,21 +250,6 @@ function metaKey(kind: SubjectKind, owner: string, repo: string, number: number)
   return kind === "issue" ? keys.issue(owner, repo, number) : keys.pull(owner, repo, number);
 }
 
-function waitForIdle(query: Query): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      unsubscribe();
-      clearTimeout(timer);
-      resolve();
-    };
-    const unsubscribe = queryClient.getQueryCache().subscribe((e) => {
-      if (e.query === query && query.state.fetchStatus !== "fetching") done();
-    });
-    const timer = setTimeout(done, 15_000);
-    if (query.state.fetchStatus !== "fetching") done();
-  });
-}
-
 /**
  * The subject's `updatedAt`. Reuses the page's own metadata request when it is in flight or just
  * finished, so an unchanged thread costs no extra request; otherwise runs a 1-point probe.
@@ -274,7 +259,7 @@ async function subjectStamp({ kind, owner, repo, number, signal }: Subject): Pro
   await new Promise((r) => setTimeout(r, 0));
   const query = queryClient.getQueryCache().find({ queryKey: metaKey(kind, owner, repo, number), exact: true });
   if (query) {
-    await waitForIdle(query);
+    await waitForIdle(query, signal);
     const { data, dataUpdatedAt } = query.state as { data?: { updatedAt?: string }; dataUpdatedAt: number };
     if (data?.updatedAt && dataUpdatedAt > Date.now() - META_FRESH_MS) return data.updatedAt;
   }

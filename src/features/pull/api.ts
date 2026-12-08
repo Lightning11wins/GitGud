@@ -96,6 +96,8 @@ export interface PullMeta extends SubjectMeta {
   /** Branch protection on the base branch that applies to the viewer; absent in caches from older builds. */
   baseRef?: { refUpdateRule: { requiredStatusCheckContexts: (string | null)[] } | null } | null;
   commits: { totalCount: number };
+  /** Absent in caches from older builds. */
+  reviewThreads?: { totalCount: number };
   closingIssuesReferences: { nodes: IssueRef[] };
   totalCommentsCount: number;
   changedFiles: number;
@@ -151,6 +153,7 @@ export const pullQuery = (withChecks: boolean) => gqlQuery("PullMeta", "$owner: 
       headRef { id }
       baseRef { refUpdateRule { requiredStatusCheckContexts } }
       commits { totalCount }
+      reviewThreads { totalCount }
       closingIssuesReferences(first: 10) { nodes { id number title url state stateReason repository { nameWithOwner } } }
       totalCommentsCount changedFiles additions deletions mergeable mergeStateStatus reviewDecision viewerCanMergeAsAdmin
       mergedAt mergedBy { ${ACTOR_FIELDS} } closedAt

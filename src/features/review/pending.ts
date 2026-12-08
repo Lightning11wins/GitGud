@@ -107,6 +107,13 @@ function pendingState(owner: string, repo: string, number: number, staleTime = 3
 
 type ReviewKey = "reviewThreads" | "pendingReview" | "timeline" | "pull";
 
+/** Keeps cached `PullMeta`'s thread count nonzero after creating a thread, so the refetch runs. */
+function bumpThreadCount(owner: string, repo: string, number: number) {
+  queryClient.setQueryData<{ reviewThreads?: { totalCount: number } }>(keys.pull(owner, repo, number), (p) =>
+    p ? { ...p, reviewThreads: { totalCount: (p.reviewThreads?.totalCount ?? 0) + 1 } } : p,
+  );
+}
+
 /** Invalidates the given per-PR queries (all of them by default). */
 export function invalidateReview(owner: string, repo: string, number: number, which: ReviewKey[] = ["reviewThreads", "pendingReview", "timeline", "pull"]) {
   return Promise.all(which.map((k) => queryClient.invalidateQueries({ queryKey: keys[k](owner, repo, number) })));
@@ -149,6 +156,7 @@ export async function addSingleComment(input: NewThreadInput): Promise<void> {
       ...(multi && { start_line: input.startLine, start_side: input.startSide ?? input.side ?? "RIGHT" }),
     },
   });
+  bumpThreadCount(owner, repo, number);
   await invalidateReview(owner, repo, number, ["reviewThreads", "timeline"]);
 }
 
@@ -200,6 +208,7 @@ export async function addReviewComment(input: NewThreadInput): Promise<void> {
       ...(multi && { startLine: input.startLine, startSide: input.startSide ?? input.side ?? "RIGHT" }),
     },
   });
+  bumpThreadCount(owner, repo, number);
   await invalidateReview(owner, repo, number, ["reviewThreads", "pendingReview", "timeline"]);
 }
 

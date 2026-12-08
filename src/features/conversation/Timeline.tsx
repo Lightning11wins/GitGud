@@ -14,15 +14,13 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { useQuery } from "@tanstack/react-query";
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
-import { keys } from "@/api/keys";
 import { canWrite, type ReactionContent, type ReviewThread, type SubjectMeta } from "@/api/types";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Spinner } from "@/components/Spinner";
 import type { ComposerHandle } from "@/features/composer/Composer";
-import { fetchReviewThreads } from "@/features/review/threads";
+import { useReviewThreads } from "@/features/review/threads";
 import { useHotkey } from "@/lib/hotkeys";
 import { CommentCard } from "./CommentCard";
 import { CommentForm } from "./CommentForm";
@@ -65,11 +63,7 @@ const RESERVED_COMMENTS = 5;
 /** The conversation: body, every timeline item, and the comment box. */
 export function Timeline({ owner, repo, number, kind, subject, beforeComposer, commentCount }: TimelineProps) {
   const timeline = useTimeline(kind, owner, repo, number);
-  const threadsQuery = useQuery({
-    queryKey: keys.reviewThreads(owner, repo, number),
-    queryFn: () => fetchReviewThreads(owner, repo, number),
-    enabled: kind === "pull",
-  });
+  const threadsQuery = useReviewThreads(owner, repo, number, kind === "pull");
   const composer = useRef<ComposerHandle>(null);
   const githubUrl = subject.url;
   const subjectAuthor = subject.author?.login;
