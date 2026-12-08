@@ -42,7 +42,7 @@ function getHighlighter() {
 async function ensureLang(h: HighlighterCore, lang: string): Promise<boolean> {
   let p = loading.get(lang);
   if (!p) {
-    const load = (bundledLanguages as Record<string, (() => Promise<{ default: unknown }>) | undefined>)[lang];
+    const load = Object.hasOwn(bundledLanguages, lang) ? (bundledLanguages as Record<string, () => Promise<{ default: unknown }>>)[lang] : undefined;
     p = load
       ? load()
           .then((m) => h.loadLanguage(m.default as Parameters<HighlighterCore["loadLanguage"]>[0]))

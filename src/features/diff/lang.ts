@@ -134,10 +134,10 @@ const BY_NAME: Record<string, string> = {
 /** The shiki language for a path, or null for plain text. The worker resolves ids and aliases. */
 export function languageFor(path: string): string | null {
   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
-  if (BY_NAME[name]) return BY_NAME[name];
+  if (Object.hasOwn(BY_NAME, name)) return BY_NAME[name];
   if (name.startsWith("dockerfile")) return "docker";
   const dot = name.lastIndexOf(".");
   if (dot < 0) return null;
   const ext = name.slice(dot + 1);
-  return BY_EXT[ext] ?? ext;
+  return Object.hasOwn(BY_EXT, ext) ? BY_EXT[ext] : ext;
 }
