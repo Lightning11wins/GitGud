@@ -34,6 +34,14 @@ const REF_ROOT = "reference";
 /** A cached copy: a list row, a page's metadata, or a reference. */
 export type Copy = { kind: "row" | "meta" | "ref"; data: SubjectHeader };
 
+/** Metadata that took the header of a newer copy, whose `updatedAt` is `headerUpdatedAt`. */
+type SyncedMeta = SubjectHeader & { headerUpdatedAt?: string };
+
+/** The `updatedAt` of the header `c` holds. */
+function version(c: Copy): string {
+  return (c.kind === "meta" && (c.data as SyncedMeta).headerUpdatedAt) || c.data.updatedAt;
+}
+
 function kindOf(query: Query): Copy["kind"] | undefined {
   const root = query.queryKey[0];
   if (typeof root !== "string") return undefined;
@@ -49,11 +57,11 @@ function copiesIn(query: Query, kind: Copy["kind"]): Copy[] {
 }
 
 /**
- * Whether `a` is newer than `b`. Metadata wins ties, since local edits patch it without changing
- * `updatedAt`.
+ * Whether `a`'s header is newer than `b`'s. Metadata wins ties, since local edits patch it without
+ * changing `updatedAt`.
  */
 function isNewer(a: Copy, b: Copy): boolean {
-  return a.data.updatedAt > b.data.updatedAt || (a.data.updatedAt === b.data.updatedAt && a.kind === "meta" && b.kind !== "meta");
+  return version(a) > version(b) || (version(a) === version(b) && a.kind === "meta" && b.kind !== "meta");
 }
 
 const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -61,8 +69,8 @@ const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === J
 /**
  * `target` updated from a newer copy, or `target.data` itself when it is the newest or nothing differs.
  * A row takes a newer row whole; otherwise the copy takes the header, and a row or reference also takes
- * `updatedAt`. Metadata keeps its own `updatedAt`, which also versions its body and timeline that rows
- * don't carry.
+ * its `updatedAt`. Metadata keeps its own `updatedAt`, which also versions its body and timeline that
+ * rows don't carry, and records the header's as `headerUpdatedAt`.
  */
 export function patchCopy<T extends SubjectHeader>(target: { kind: Copy["kind"]; data: T }, from: Copy): T {
   if (!isNewer(from, target)) return target.data;
@@ -74,8 +82,14 @@ export function patchCopy<T extends SubjectHeader>(target: { kind: Copy["kind"];
     (next as SubjectHeader)[key] = from.data[key] as never;
     changed = true;
   }
-  if (target.kind !== "meta" && next.updatedAt !== from.data.updatedAt) {
-    next.updatedAt = from.data.updatedAt;
+  const fromVersion = version(from);
+  if (target.kind === "meta") {
+    if (fromVersion > version(target)) {
+      (next as SyncedMeta).headerUpdatedAt = fromVersion;
+      changed = true;
+    }
+  } else if (next.updatedAt !== fromVersion) {
+    next.updatedAt = fromVersion;
     changed = true;
   }
   return changed ? next : target.data;

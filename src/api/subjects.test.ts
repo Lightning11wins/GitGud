@@ -118,4 +118,24 @@ describe("syncSubjects", () => {
     client.setQueryData(["reference", "o", "r", 1], header({ __typename: "PullRequest", title: "Renamed", state: "MERGED", updatedAt: "2026-01-03T00:00:00Z" }));
     expect(client.getQueryData<SubjectHeader>(["pull", "o", "r", 1])?.title).toBe("Renamed");
   });
+
+  it("keeps a local edit to metadata that took a newer row's header", () => {
+    const client = new QueryClient();
+    syncSubjects(client);
+    client.setQueryData(["issue", "o", "r", 1], header());
+    client.setQueryData(["repo-list", "o", "r"], { items: [header({ title: "Renamed", updatedAt: LATER })] });
+    expect(client.getQueryData<SubjectHeader>(["issue", "o", "r", 1])?.title).toBe("Renamed");
+    client.setQueryData<SubjectHeader>(["issue", "o", "r", 1], (m) => m && { ...m, labels: bug });
+    expect(client.getQueryData<SubjectHeader>(["issue", "o", "r", 1])?.labels).toEqual(bug);
+    expect(client.getQueryData<{ items: SubjectHeader[] }>(["repo-list", "o", "r"])?.items[0]).toMatchObject({ labels: bug, updatedAt: LATER });
+  });
+
+  it("keeps a local edit to metadata older than an identical row", () => {
+    const client = new QueryClient();
+    syncSubjects(client);
+    client.setQueryData(["issue", "o", "r", 1], header());
+    client.setQueryData(["repo-list", "o", "r"], { items: [header({ updatedAt: LATER })] });
+    client.setQueryData<SubjectHeader>(["issue", "o", "r", 1], (m) => m && { ...m, labels: bug });
+    expect(client.getQueryData<SubjectHeader>(["issue", "o", "r", 1])?.labels).toEqual(bug);
+  });
 });
