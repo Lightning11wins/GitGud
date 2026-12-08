@@ -16,7 +16,7 @@
 
 import { ArrowRightIcon, RepoForkedIcon, RepoIcon, RepoLockedIcon } from "@primer/octicons-react";
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { keys } from "@/api/keys";
 import { toAppPath } from "@/lib/githubUrl";
@@ -66,17 +66,18 @@ export function JumpBox({ repo }: { repo: RepoRef | null }) {
     placeholderData: keepPreviousData,
   });
 
-  const rows = text ? suggestions() : [];
-  const shown = focused && !dismissed ? rows : [];
-
-  function suggestions() {
+  // Scanning the cache is slow, so moving the highlight reuses the rows. Focusing rescans for new hits.
+  const rows = useMemo(() => {
+    if (!text) return [];
     const cached = cachedHits(client);
     if (!live.data) return jumpRows(text, repo, cached);
     if (!live.isPlaceholderData && debounced === text) return jumpRows(text, repo, cached, live.data);
     // Results for older text join the cached hits, so only the ones that still match show.
     const old = live.data;
     return jumpRows(text, repo, { repos: [...cached.repos, ...old.repos], owners: [...cached.owners, ...old.owners], subjects: [...cached.subjects, ...old.subjects] });
-  }
+    // `repo` is a new object on every Layout render, so its fields are the dependencies.
+  }, [client, repo?.owner, repo?.repo, text, debounced, live.data, live.isPlaceholderData, focused]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = focused && !dismissed ? rows : [];
 
   const reset = () => {
     setValue("");
