@@ -18,12 +18,19 @@ import { onEraseLocalData } from "@/auth/token";
 
 type Mermaid = (typeof import("mermaid"))["default"];
 
+/** How many rendered diagrams to keep; the least recently used goes first. */
+const DONE_MAX = 50;
+
 let lib: Promise<Mermaid> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 let nextId = 0;
 const pending = new Map<string, Promise<string>>();
+/** Rendered SVG by theme and source, least recently used first. */
 const done = new Map<string, string>();
+/** Counts erasures, so a render started before one doesn't fill the cache after it. */
+let generation = 0;
 onEraseLocalData(() => {
+  generation++;
   pending.clear();
   done.clear();
 });
@@ -32,16 +39,25 @@ const cacheKey = (source: string, dark: boolean) => `${dark ? "dark" : "light"}\
 
 /** SVG already rendered for a Mermaid diagram in this theme. */
 export function cachedMermaid(source: string, dark: boolean): string | undefined {
-  return done.get(cacheKey(source, dark));
+  const key = cacheKey(source, dark);
+  const svg = done.get(key);
+  if (svg !== undefined) {
+    done.delete(key);
+    done.set(key, svg);
+  }
+  return svg;
 }
 
-/** Renders a Mermaid diagram to SVG, once per source and theme. Loads Mermaid on first use. */
+/** Renders a Mermaid diagram to SVG, once per source and theme while it stays cached. Loads Mermaid on first use. */
 export function renderMermaid(source: string, dark: boolean): Promise<string> {
+  const cached = cachedMermaid(source, dark);
+  if (cached !== undefined) return Promise.resolve(cached);
   const key = cacheKey(source, dark);
-  let svg = pending.get(key);
-  if (svg) return svg;
+  const waiting = pending.get(key);
+  if (waiting) return waiting;
+  const started = generation;
   // Renders run one at a time because `initialize` sets the theme globally.
-  svg = queue.then(async () => {
+  const rendering = queue.then(async () => {
     const mermaid = await (lib ??= import("mermaid").then(
       (m) => m.default,
       (e) => {
@@ -57,10 +73,16 @@ export function renderMermaid(source: string, dark: boolean): Promise<string> {
       fontFamily: getComputedStyle(document.body).fontFamily,
     });
     const { svg } = await mermaid.render(`gitgud-mermaid-${nextId++}`, source);
-    done.set(key, svg);
+    if (started === generation) {
+      done.set(key, svg);
+      if (done.size > DONE_MAX) done.delete(done.keys().next().value!);
+    }
     return svg;
   });
-  queue = svg.catch(() => pending.delete(key));
-  pending.set(key, svg);
-  return svg;
+  const forget = () => {
+    if (pending.get(key) === rendering) pending.delete(key);
+  };
+  queue = rendering.then(forget, forget);
+  pending.set(key, rendering);
+  return rendering;
 }
