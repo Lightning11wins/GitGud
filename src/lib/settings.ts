@@ -29,10 +29,14 @@ export interface Settings {
   repoTab: RepoTab;
   /** Columns a tab character spans in code, unless the page or repo sets its own. */
   tabSize: number;
+  /** On the PR board, show PRs that need the user's review under "Needs your review" even while someone else reviews them. */
+  boardShowReviewed: boolean;
+  /** Debug: show a "View as" picker on the PR board. */
+  debugViewAs: boolean;
 }
 
 const KEY = "gitgud-settings";
-const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4 };
+const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, debugViewAs: false };
 
 function read(): Settings {
   try {

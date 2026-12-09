@@ -1,0 +1,320 @@
+// GitGud, a fast client for GitHub issues and pull requests.
+// Copyright (C) 2026  LightSys Technology Services, Inc.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+import { useQuery, type QueryKey } from "@tanstack/react-query";
+import { gql, gqlPartial, mapLimit } from "@/api/client";
+import { gqlQuery } from "@/api/operation";
+import { keys } from "@/api/keys";
+import { persistedData, queryClient } from "@/api/queryClient";
+import type { ReviewThread } from "@/api/types";
+import { fetchReviewThreads } from "@/features/review/threads";
+import { buildSearch, fetchAtLeast, PULL_ROW_FIELDS, setSort, setState, type ListData, type ListItem } from "@/features/repo/searchList";
+import type { FactReview, FactThread, Party, PullFacts } from "./rules";
+
+/** A repo's open pull requests matching a search: list rows, plus what the board's rules need about each. */
+export interface BoardData extends ListData {
+  /** Each PR's facts, by node id. */
+  facts: Record<string, PullFacts>;
+  /** The `updatedAt` each PR had when its threads were read, and when that was. */
+  threadsRead: Record<string, { updatedAt: string; at: number }>;
+  /** Members of each team asked to review, by `org/slug`; null when the token can't read them. */
+  teams: Record<string, string[] | null>;
+  /** The search's result count and newest `updatedAt`, which change when any PR in it does. */
+  stamp: string;
+  /** When everything was last reloaded, since reactions and checks change without changing `stamp`. */
+  loadedAt: number;
+}
+
+const ACTOR = `__typename login avatarUrl(size: 40)`;
+
+const BOARD_FIELDS = `
+  mergeable
+  statusCheckRollup { state }
+  reviewRequests(first: 30) {
+    nodes { requestedReviewer { __typename ... on User { login avatarUrl(size: 40) } ... on Bot { login avatarUrl(size: 40) } ... on Mannequin { login avatarUrl(size: 40) } ... on Team { id combinedSlug avatarUrl(size: 40) } } }
+  }
+  latestReviews(first: 50) { nodes { author { ${ACTOR} } state submittedAt } }
+  latestOpinionatedReviews(first: 50) { nodes { author { ${ACTOR} } state submittedAt } }
+  pendingReviews: reviews(states: PENDING, first: 5) { nodes { viewerDidAuthor createdAt } }
+  eyes: reactions(content: EYES, first: 50) { nodes { user { ${ACTOR} } createdAt } }
+  reviewThreads { totalCount }
+  timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT], last: 50) {
+    nodes {
+      __typename
+      ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { combinedSlug } } }
+      ... on ReadyForReviewEvent { createdAt }
+      ... on ConvertToDraftEvent { createdAt }
+    }
+  }
+  commits(last: 1) { nodes { commit { committedDate } } }
+  recentComments: comments(last: 10) { nodes { author { login } createdAt } }
+`;
+
+export const BOARD_QUERY = gqlQuery("BoardList", "$q: String!, $first: Int!, $after: String", `
+  search(type: ISSUE_ADVANCED, query: $q, first: $first, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { ${PULL_ROW_FIELDS} ${BOARD_FIELDS} } }
+  }
+`);
+
+export const BOARD_STAMP_QUERY = gqlQuery("BoardStamp", "$q: String!", `
+  search(type: ISSUE_ADVANCED, query: $q, first: 1) { issueCount nodes { ... on PullRequest { updatedAt } } }
+`);
+
+/** Thread fields the rules read: resolution, the opener, and the latest comment. */
+export const THREAD_FACT_FIELDS = `
+  isResolved
+  opener: comments(first: 1) { nodes { author { ${ACTOR} } } }
+  latest: comments(last: 1) { nodes { author { ${ACTOR} } createdAt state } }
+`;
+
+export const TEAM_MEMBERS_QUERY = gqlQuery("BoardTeams", "$ids: [ID!]!", `
+  nodes(ids: $ids) { ... on Team { id members(first: 100) { nodes { login } } } }
+`);
+
+type RawActor = { __typename?: string; login: string; avatarUrl: string } | null;
+type RawReview = { author: RawActor; state: FactReview["state"]; submittedAt: string | null };
+type RawReviewer = { __typename: string; login?: string; avatarUrl?: string; id?: string; combinedSlug?: string } | null;
+type RawEvent = { __typename: string; createdAt?: string; requestedReviewer?: { login?: string; combinedSlug?: string } | null };
+
+interface RawPull extends ListItem {
+  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  statusCheckRollup: { state: string } | null;
+  reviewRequests: { nodes: { requestedReviewer: RawReviewer }[] };
+  latestReviews: { nodes: RawReview[] };
+  latestOpinionatedReviews: { nodes: RawReview[] };
+  pendingReviews: { nodes: { viewerDidAuthor: boolean; createdAt: string }[] };
+  eyes: { nodes: { user: RawActor; createdAt: string }[] };
+  reviewThreads: { totalCount: number };
+  timelineItems: { nodes: (RawEvent | null)[] };
+  commits: { nodes: { commit: { committedDate: string } }[] };
+  recentComments: { nodes: { author: { login: string } | null; createdAt: string }[] };
+}
+
+type RawThread = {
+  isResolved: boolean;
+  opener: { nodes: { author: RawActor }[] };
+  latest: { nodes: { author: RawActor; createdAt: string; state: "PENDING" | "SUBMITTED" }[] };
+};
+
+/** Board searches page by the most this many. */
+const PAGE = 100;
+/** Cached thread facts are reread this often even when their PR's `updatedAt` hasn't changed. */
+const THREADS_RECHECK_MS = 10 * 60_000;
+/** The board reloads whole this often; in between, a stamp check skips reloads when nothing changed. */
+const RELOAD_MS = 5 * 60_000;
+/** PRs whose threads load in one request. */
+const THREAD_BATCH = 25;
+
+const toParty = (a: RawActor | undefined): Party | null =>
+  a ? { login: a.login, avatarUrl: a.avatarUrl, ...(a.__typename === "Bot" && { isBot: true }) } : null;
+
+const latestOf = (times: (string | undefined)[]) => times.reduce<string | null>((a, b) => (b && (!a || b > a) ? b : a), null);
+
+function toReviews(nodes: RawReview[]): FactReview[] {
+  return nodes.flatMap((r) => {
+    const author = toParty(r.author);
+    return author && r.submittedAt && r.state !== "PENDING" ? [{ author, state: r.state, submittedAt: r.submittedAt }] : [];
+  });
+}
+
+/** A PR's facts from its board search node. Threads come separately. */
+export function toFacts(p: RawPull): PullFacts {
+  const events = p.timelineItems.nodes.filter((e): e is RawEvent => !!e);
+  const requestedAt = (name: string) =>
+    latestOf(events.filter((e) => e.__typename === "ReviewRequestedEvent" && (e.requestedReviewer?.login ?? e.requestedReviewer?.combinedSlug) === name).map((e) => e.createdAt));
+  const author = p.author ? { login: p.author.login, avatarUrl: p.author.avatarUrl } : null;
+  return {
+    author,
+    isDraft: !!p.isDraft,
+    createdAt: p.createdAt,
+    draftChangedAt: latestOf(events.filter((e) => e.__typename !== "ReviewRequestedEvent").map((e) => e.createdAt)),
+    lastCommitAt: p.commits.nodes[0]?.commit.committedDate ?? null,
+    checks: p.statusCheckRollup?.state ?? null,
+    conflicting: p.mergeable === "CONFLICTING",
+    reviewDecision: p.reviewDecision ?? null,
+    requests: p.reviewRequests.nodes.flatMap(({ requestedReviewer: r }) => {
+      if (r?.__typename === "Team" && r.combinedSlug) return [{ reviewer: { login: r.combinedSlug, avatarUrl: r.avatarUrl ?? "", isTeam: true }, requestedAt: requestedAt(r.combinedSlug) }];
+      const party = r?.login ? toParty({ __typename: r.__typename, login: r.login, avatarUrl: r.avatarUrl ?? "" }) : null;
+      return party ? [{ reviewer: party, requestedAt: requestedAt(party.login) }] : [];
+    }),
+    latestReviews: toReviews(p.latestReviews.nodes),
+    opinions: toReviews(p.latestOpinionatedReviews.nodes),
+    eyes: p.eyes.nodes.flatMap((e) => {
+      const user = toParty(e.user);
+      return user ? [{ user, createdAt: e.createdAt }] : [];
+    }),
+    threads: [],
+    authorCommentAt: latestOf(p.recentComments.nodes.filter((c) => author && c.author?.login === author.login).map((c) => c.createdAt)),
+    pendingReviewAt: p.pendingReviews.nodes.find((r) => r.viewerDidAuthor)?.createdAt ?? null,
+  };
+}
+
+/** A PR's list row: its search node without the board's fields. */
+function toRow(p: RawPull): ListItem {
+  const { mergeable, statusCheckRollup, reviewRequests, latestReviews, latestOpinionatedReviews, pendingReviews, eyes, reviewThreads, timelineItems, commits, recentComments, ...row } = p;
+  return row;
+}
+
+function toThread(opener: RawActor | undefined, last: { author: RawActor; createdAt: string; state: string } | undefined): FactThread[] {
+  return last ? [{ opener: toParty(opener), last: { author: toParty(last.author), createdAt: last.createdAt, pending: last.state === "PENDING" } }] : [];
+}
+
+/** Unresolved threads' facts from the review threads the PR page caches. */
+function fromReviewThreads(threads: ReviewThread[]): FactThread[] {
+  return threads.filter((t) => !t.isResolved).flatMap((t) => toThread(t.comments.nodes[0]?.author, t.comments.nodes[t.comments.nodes.length - 1]));
+}
+
+type ThreadsPull = { id: string; owner: string; repo: string; number: number; count: number };
+
+/** Unresolved threads of several PRs, by PR id, in one request. PRs with over 100 threads come back undefined. */
+async function fetchThreadBatch(pulls: ThreadsPull[]): Promise<Record<string, FactThread[] | undefined>> {
+  const parts = pulls.map(
+    (p, i) => `p${i}: node(id: $id${i}) { ... on PullRequest { reviewThreads(first: ${Math.min(100, p.count)}) { pageInfo { hasNextPage } nodes { ${THREAD_FACT_FIELDS} } } } }`,
+  );
+  const op = gqlQuery("BoardThreads", pulls.map((_, i) => `$id${i}: ID!`).join(", "), parts.join("\n"));
+  const data = await gql<Record<string, { reviewThreads: { pageInfo: { hasNextPage: boolean }; nodes: (RawThread | null)[] } } | null>>(
+    op,
+    Object.fromEntries(pulls.map((p, i) => [`id${i}`, p.id])),
+  );
+  return Object.fromEntries(
+    pulls.map((p, i) => {
+      const threads = data[`p${i}`]?.reviewThreads;
+      if (!threads || threads.pageInfo.hasNextPage) return [p.id, undefined];
+      return [p.id, threads.nodes.filter((t): t is RawThread => !!t && !t.isResolved).flatMap((t) => toThread(t.opener.nodes[0]?.author, t.latest.nodes[0]))];
+    }),
+  );
+}
+
+/** Every PR's unresolved threads, from the PR page's cache when it's newer than the PR, else fetched in batches. */
+async function loadThreads(pulls: ThreadsPull[], updatedAt: Record<string, string>): Promise<Record<string, FactThread[]>> {
+  const out: Record<string, FactThread[]> = {};
+  const fetch: ThreadsPull[] = [];
+  for (const p of pulls) {
+    const cached = queryClient.getQueryState<ReviewThread[]>(keys.reviewThreads(p.owner, p.repo, p.number));
+    if (cached?.data && cached.dataUpdatedAt > Date.parse(updatedAt[p.id]) && cached.dataUpdatedAt > Date.now() - THREADS_RECHECK_MS) out[p.id] = fromReviewThreads(cached.data);
+    else fetch.push(p);
+  }
+  const batches: ThreadsPull[][] = [];
+  for (let i = 0; i < fetch.length; i += THREAD_BATCH) batches.push(fetch.slice(i, i + THREAD_BATCH));
+  const long: ThreadsPull[] = [];
+  await mapLimit(batches, 2, async (batch) => {
+    for (const [id, threads] of Object.entries(await fetchThreadBatch(batch))) {
+      if (threads) out[id] = threads;
+      else long.push(batch.find((p) => p.id === id)!);
+    }
+  });
+  await mapLimit(long, 2, async (p) => {
+    const threads = await queryClient.fetchQuery({
+      queryKey: keys.reviewThreads(p.owner, p.repo, p.number),
+      queryFn: ({ signal }) => fetchReviewThreads(p.owner, p.repo, p.number, signal),
+    });
+    out[p.id] = fromReviewThreads(threads);
+  });
+  return out;
+}
+
+/** Members of each team, by `org/slug`. Teams the token can't read map to null. */
+async function loadTeams(teams: Map<string, string>): Promise<Record<string, string[] | null>> {
+  if (!teams.size) return {};
+  const slugs = [...teams.keys()];
+  const { data } = await gqlPartial<{ nodes: ({ id?: string; members?: { nodes: { login: string }[] } } | null)[] }>(TEAM_MEMBERS_QUERY, { ids: [...teams.values()] });
+  return Object.fromEntries(slugs.map((slug, i) => [slug, data.nodes[i]?.members?.nodes.map((m) => m.login) ?? null]));
+}
+
+async function fetchPage(search: string, after: string | null) {
+  const { search: s } = await gql<{ search: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (RawPull | Record<string, never> | null)[] } }>(
+    BOARD_QUERY,
+    { q: search, first: PAGE, after },
+  );
+  return {
+    items: s.nodes.filter((n): n is RawPull => !!n && "id" in n),
+    total: s.issueCount,
+    hasNextPage: s.pageInfo.hasNextPage,
+    endCursor: s.pageInfo.endCursor,
+  };
+}
+
+async function fetchStamp(search: string): Promise<string> {
+  const { search: s } = await gql<{ search: { issueCount: number; nodes: ({ updatedAt?: string } | null)[] } }>(BOARD_STAMP_QUERY, { q: search });
+  return `${s.issueCount}:${s.nodes[0]?.updatedAt ?? ""}`;
+}
+
+/** Loads every PR in `search`, reusing `prev`'s threads for PRs that haven't changed. */
+async function loadBoard(search: string, prev: BoardData | undefined): Promise<BoardData> {
+  const page = await fetchAtLeast((after) => fetchPage(search, after), Infinity);
+  const now = Date.now();
+  const facts: Record<string, PullFacts> = {};
+  const updatedAt: Record<string, string> = {};
+  const threadsRead: BoardData["threadsRead"] = {};
+  const teams = new Map<string, string>();
+  const stale: ThreadsPull[] = [];
+  for (const p of page.items) {
+    facts[p.id] = toFacts(p);
+    updatedAt[p.id] = p.updatedAt;
+    for (const { requestedReviewer: r } of p.reviewRequests.nodes) if (r?.__typename === "Team" && r.combinedSlug && r.id) teams.set(r.combinedSlug, r.id);
+    const read = prev?.threadsRead[p.id];
+    if (!p.reviewThreads.totalCount) threadsRead[p.id] = { updatedAt: p.updatedAt, at: now };
+    else if (read && prev?.facts[p.id] && read.updatedAt === p.updatedAt && read.at > now - THREADS_RECHECK_MS) {
+      facts[p.id].threads = prev.facts[p.id].threads;
+      threadsRead[p.id] = read;
+    } else {
+      const [owner, repo] = p.repository.nameWithOwner.split("/");
+      stale.push({ id: p.id, owner, repo, number: p.number, count: p.reviewThreads.totalCount });
+    }
+  }
+  const [threads, members] = await Promise.all([loadThreads(stale, updatedAt), loadTeams(teams)]);
+  for (const [id, list] of Object.entries(threads)) {
+    facts[id].threads = list;
+    threadsRead[id] = { updatedAt: updatedAt[id], at: now };
+  }
+  const items = page.items.map(toRow);
+  return {
+    items,
+    total: page.total,
+    hasNextPage: false,
+    endCursor: null,
+    facts,
+    threadsRead,
+    teams: members,
+    stamp: `${page.total}:${items[0]?.updatedAt ?? ""}`,
+    loadedAt: now,
+  };
+}
+
+/** The GitHub search for a repo's board: open PRs matching the user's search text `q`, newest updates first. */
+export function boardSearch(owner: string, repo: string, q: string): string {
+  return buildSearch(setSort(setState(q, "open"), "updated-desc"), { repo: `${owner}/${repo}`, kind: "pr", defaultSort: "updated-desc" });
+}
+
+/** The board's query key. It sits among the repo's lists, so its rows stand in for them and stay in sync with other copies. */
+export function boardKey(owner: string, repo: string, search: string): QueryKey {
+  return keys.repoList(owner, repo, `board:${search}`);
+}
+
+async function boardQueryFn(key: QueryKey, search: string): Promise<BoardData> {
+  const cached = queryClient.getQueryData<BoardData>(key) ?? (await persistedData<BoardData>(key));
+  if (cached && cached.loadedAt > Date.now() - RELOAD_MS && (await fetchStamp(search)) === cached.stamp) return cached;
+  return loadBoard(search, cached);
+}
+
+/** A repo's board data for the user's search text `q`. */
+export function useBoard(owner: string, repo: string, q: string) {
+  const search = boardSearch(owner, repo, q);
+  const key = boardKey(owner, repo, search);
+  return useQuery({ queryKey: key, queryFn: () => boardQueryFn(key, search) });
+}

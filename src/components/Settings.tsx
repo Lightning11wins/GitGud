@@ -146,6 +146,13 @@ export function Settings() {
         </label>
       </section>
       <UsageBreakdown />
+      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
+        <h3 style={{ marginTop: 0 }}>Debug</h3>
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={prefs.debugViewAs} onChange={(e) => updateSettings({ debugViewAs: e.target.checked })} />
+          Show a "View as" picker on pull request boards, to see a board as another user would.
+        </label>
+      </section>
       <section className="box" style={{ padding: 16 }}>
         <h3 style={{ marginTop: 0 }}>Account</h3>
         <p>

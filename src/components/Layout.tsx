@@ -141,7 +141,7 @@ export function Layout() {
   useHotkey("?", () => setHelp(true));
   useRememberListQuery(repo ? segments : [], search);
   const onFeedback = pathname.toLowerCase() === `/${FEEDBACK_REPO}/issues/new`.toLowerCase();
-  const wide = /\/pull\/\d+\/(files|commits\/[0-9a-f]+)/.test(pathname);
+  const wide = /\/pull\/\d+\/(files|commits\/[0-9a-f]+)/.test(pathname) || (segments[2] === "pulls" && segments.length === 3 && new URLSearchParams(search).get("view") === "board");
 
   return (
     <>
