@@ -38,6 +38,8 @@ Setup: `pnpm exec playwright install chromium`. If the default browser cache isn
 
 Write tests only touch your own sandbox repo, named by `GITGUD_SANDBOX=owner/name` in the environment or in a `.env` file at the repo root (gitignored). Scripts that need it exit when it isn't set. Public repos are read-only test data (for example `cli/cli` and `microsoft/vscode`). To make a new sandbox, create the branches `big-refactor`, `small-fix`, and `draft-work`, then run `scripts/seed-sandbox.sh`.
 
+`scripts/seed-board.sh` opens one "Board: ..." PR per pull request board scenario. It needs a second collaborator's classic token (`repo` and `read:org`) in `GITGUD_SANDBOX_TOKEN2`, and closes the PRs from its last run first.
+
 Fixtures the scripts expect:
 
 - PR #15: 64 changed files, including `src/inventory.ts`, the large `src/big.json` (hidden behind Load diff), and the deleted `src/server.go`.
