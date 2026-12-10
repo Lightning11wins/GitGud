@@ -19,7 +19,8 @@ import { gql, repoRestPath, rest } from "@/api/client";
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { queryClient } from "@/api/queryClient";
-import type { ReviewComment, ReviewThread } from "@/api/types";
+import type { ReactionGroup, ReviewComment, ReviewThread } from "@/api/types";
+import { patchSubject, setReaction } from "@/features/conversation/mutations";
 
 /** The viewer's unsubmitted review on a PR, visible and submittable on github.com too. */
 export interface PendingReview {
@@ -190,7 +191,23 @@ async function startPendingReview(owner: string, repo: string, number: number, p
   const d = await gql<{ addPullRequestReview: { pullRequestReview: PendingReview } }>(ADD_REVIEW, { pullId, commitOID: commitId ?? null });
   const review = d.addPullRequestReview.pullRequestReview;
   queryClient.setQueryData<PendingState>(keys.pendingReview(owner, repo, number), (s) => (s ? { ...s, review } : s));
+  void markReviewing(owner, repo, number, pullId, true);
   return review.id;
+}
+
+/**
+ * Shows the viewer's 👀 on the PR description while their review is pending, which the PR board
+ * reads as "reviewing". Best effort: a failure here leaves the review itself alone.
+ */
+async function markReviewing(owner: string, repo: string, number: number, pullId: string, reviewing: boolean) {
+  // Removing a missing 👀 fails harmlessly. Re-adding gives it a fresh time, newer than the viewer's last review.
+  let groups: ReactionGroup[] | null = await setReaction(pullId, "EYES", false).catch(() => null);
+  if (reviewing)
+    groups = await setReaction(pullId, "EYES", true).catch((e) => {
+      console.warn(`Failed to add 👀 to ${owner}/${repo}#${number}:`, e);
+      return null;
+    });
+  if (groups) patchSubject("pull", owner, repo, number, () => ({ reactionGroups: groups }));
 }
 
 /** Adds a thread to the viewer's pending review, starting one if needed. */
@@ -234,14 +251,16 @@ const ADD_SUBMITTED = gqlMutation("AddReview", "$pullId: ID!, $event: PullReques
 export async function submitReview({ owner, repo, number, pullId, event, body, pendingId }: SubmitReviewInput): Promise<void> {
   if (pendingId) await gql(SUBMIT_PENDING, { id: pendingId, event, body });
   else await gql(ADD_SUBMITTED, { pullId, event, body });
+  void markReviewing(owner, repo, number, pullId, false);
   await settlePending(owner, repo, number, (c) => ({ ...c, state: "SUBMITTED" }));
 }
 
 const DELETE_REVIEW = gqlMutation("DiscardReview", "$id: ID!", "deletePullRequestReview(input: { pullRequestReviewId: $id }) { clientMutationId }");
 
 /** Deletes the pending review and every comment in it. */
-export async function discardPendingReview(owner: string, repo: string, number: number, reviewId: string): Promise<void> {
+export async function discardPendingReview(owner: string, repo: string, number: number, pullId: string, reviewId: string): Promise<void> {
   await gql(DELETE_REVIEW, { id: reviewId });
+  void markReviewing(owner, repo, number, pullId, false);
   await settlePending(owner, repo, number, () => null);
 }
 

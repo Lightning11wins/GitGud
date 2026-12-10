@@ -96,6 +96,19 @@ export function Settings() {
         </label>
       </section>
       <section className="box" style={{ padding: 16, marginBottom: 16 }}>
+        <h3 style={{ marginTop: 0 }}>Dependency checks</h3>
+        <input
+          className="input"
+          aria-label="Dependency checks"
+          defaultValue={prefs.boardDependencyChecks.join(", ")}
+          onChange={(e) => updateSettings({ boardDependencyChecks: e.target.value.split(",").map((n) => n.trim()).filter(Boolean) })}
+        />
+        <p className="muted" style={{ marginBottom: 0 }}>
+          Names of checks, separated by commas, that fail only while a pull request depends on others that haven't merged, like <code>dpulls</code>. On pull request
+          boards, a pull request failing only these checks waits on the pull requests their titles list.
+        </p>
+      </section>
+      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>Cache</h3>
         <p>
           Storage used: <strong>{usage === undefined ? "unknown" : `${(usage / 1024 / 1024).toFixed(1)} MB`}</strong>
@@ -146,6 +159,13 @@ export function Settings() {
         </label>
       </section>
       <UsageBreakdown />
+      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
+        <h3 style={{ marginTop: 0 }}>Debug</h3>
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={prefs.debugViewAs} onChange={(e) => updateSettings({ debugViewAs: e.target.checked })} />
+          Show a "View as" picker on pull request boards, to see a board as another user would.
+        </label>
+      </section>
       <section className="box" style={{ padding: 16 }}>
         <h3 style={{ marginTop: 0 }}>Account</h3>
         <p>

@@ -29,10 +29,20 @@ export interface Settings {
   repoTab: RepoTab;
   /** Columns a tab character spans in code, unless the page or repo sets its own. */
   tabSize: number;
+  /** On the PR board, show PRs that need the user's review under "Needs your review" even while someone else reviews them. */
+  boardShowReviewed: boolean;
+  /** PR board card order within each column, by how long each PR has waited. */
+  boardSort: "longest" | "shortest";
+  /** Ids of the PR board columns the user collapsed. */
+  boardCollapsed: string[];
+  /** Names of checks that fail only while a PR has unmerged dependencies, which their titles list. */
+  boardDependencyChecks: string[];
+  /** Debug: show a "View as" picker on the PR board. */
+  debugViewAs: boolean;
 }
 
 const KEY = "gitgud-settings";
-const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4 };
+const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, boardSort: "longest", boardCollapsed: [], boardDependencyChecks: ["dpulls"], debugViewAs: false };
 
 function read(): Settings {
   try {

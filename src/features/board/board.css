@@ -1,0 +1,189 @@
+/*
+ * GitGud, a fast client for GitHub issues and pull requests.
+ * Copyright (C) 2026  LightSys Technology Services, Inc.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.board-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.board-toggle {
+  gap: 6px;
+}
+.board-cols {
+  --board-strip: 40px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(200px, 1fr));
+  gap: 8px;
+  overflow-x: auto;
+}
+.board-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+}
+/* Columns holding PRs that wait on the viewer stand out. */
+.board-col[data-needs-you="true"] {
+  border-color: var(--accent-muted);
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.board-col-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 10px 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.board-col-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.board-col-toggle:hover {
+  background: var(--bg-hover);
+}
+/* A collapsed column: the whole strip toggles, with its count upright on top and its title reading top to bottom. */
+.board-col[data-collapsed] .board-col-head {
+  flex: 1;
+  align-items: stretch;
+  padding: 4px;
+}
+.board-col[data-collapsed] .board-col-toggle {
+  flex-direction: column;
+  margin: 0;
+  padding: 6px 0;
+}
+.board-col[data-collapsed] .counter {
+  order: -1;
+}
+.board-col[data-collapsed] .board-col-title {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+.board-col-body {
+  height: max(320px, calc(100vh - var(--board-top, 0px) - 56px));
+  overflow-y: auto;
+  padding: 0 8px;
+}
+.board-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding-bottom: 8px;
+}
+.board-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+/* A card a dependency link jumped to. */
+.board-card[data-highlight] {
+  animation: board-highlight 2s ease-out;
+}
+@keyframes board-highlight {
+  0%,
+  40% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-muted);
+    background: var(--accent-subtle);
+  }
+}
+.board-card-title {
+  color: var(--fg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.board-card-title:hover {
+  color: var(--accent);
+}
+.board-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: stretch;
+  font-size: 12px;
+}
+.board-card-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.board-waits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.board-wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 4px;
+  min-width: 0;
+}
+.board-wait .avatar {
+  margin-top: 1px;
+}
+.board-wait-who {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.board-badge {
+  gap: 4px;
+  border: 1px solid var(--border);
+  color: var(--fg-muted);
+}
+.board-empty {
+  margin: 4px 2px 12px;
+  font-size: 12px;
+}
+.board-loading {
+  grid-column: 1 / -1;
+}

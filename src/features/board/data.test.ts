@@ -1,0 +1,165 @@
+// GitGud, a fast client for GitHub issues and pull requests.
+// Copyright (C) 2026  LightSys Technology Services, Inc.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeGitHub, type FakeGitHub } from "@/test/fakeGitHub";
+import type { PullFacts } from "./rules";
+
+vi.mock("idb-keyval", () => ({
+  createStore: () => undefined,
+  get: async () => undefined,
+  getMany: async () => [],
+  set: async () => {},
+  del: async () => {},
+  clear: async () => {},
+  entries: async () => [],
+  keys: async () => [],
+  promisifyRequest: async () => undefined,
+}));
+
+const { auth } = await import("@/auth/token");
+const { queryClient } = await import("@/api/queryClient");
+const { boardQuery } = await import("./data");
+type BoardData = import("./data").BoardData;
+
+const OWNER = "acme";
+const REPO = "app";
+const UPDATED = "2026-12-01T10:00:00Z";
+const alice = { login: "alice", avatarUrl: "https://avatars.githubusercontent.com/u/2" };
+const bob = { login: "bob", avatarUrl: "https://avatars.githubusercontent.com/u/3" };
+
+const row = {
+  __typename: "PullRequest",
+  id: "PR_kwDOAbc042",
+  number: 42,
+  title: "Add retry to the uploader",
+  url: `https://github.com/${OWNER}/${REPO}/pull/42`,
+  state: "OPEN",
+  createdAt: "2026-11-30T09:00:00Z",
+  updatedAt: UPDATED,
+  labels: { nodes: [] },
+  assignees: { nodes: [] },
+  repository: { nameWithOwner: `${OWNER}/${REPO}` },
+  isDraft: false,
+  author: alice,
+  comments: { totalCount: 0 },
+  reviewDecision: "REVIEW_REQUIRED",
+  totalCommentsCount: 1,
+};
+
+const node = {
+  ...row,
+  mergeable: "MERGEABLE",
+  statusCheckRollup: null,
+  reviewRequests: { nodes: [] },
+  latestReviews: { nodes: [{ author: { __typename: "User", ...bob }, state: "COMMENTED", submittedAt: "2026-12-01T09:00:00Z" }] },
+  latestOpinionatedReviews: { nodes: [] },
+  pendingReviews: { nodes: [] },
+  eyes: { nodes: [] },
+  reviewThreads: { totalCount: 1 },
+  timelineItems: { nodes: [] },
+  commits: { nodes: [{ commit: { committedDate: "2026-11-30T09:00:00Z" } }] },
+  recentComments: { nodes: [] },
+};
+
+/** Bob's thread on the PR, still unresolved when the board last read it. */
+const openThread: PullFacts["threads"] = [{ opener: bob, last: { author: bob, createdAt: "2026-12-01T09:00:00Z", pending: false } }];
+
+function cachedBoard(readAt: number): BoardData {
+  return {
+    items: [row] as unknown as BoardData["items"],
+    total: 1,
+    hasNextPage: false,
+    endCursor: null,
+    facts: { [row.id]: { threads: openThread } as PullFacts },
+    threadsRead: { [row.id]: { updatedAt: UPDATED, at: readAt } },
+    teams: {},
+    stamp: `1:${UPDATED}`,
+    loadedAt: readAt,
+  };
+}
+
+let gh: FakeGitHub;
+
+beforeEach(() => {
+  gh = fakeGitHub();
+  vi.stubGlobal("fetch", gh.fetch);
+  auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
+  queryClient.clear();
+  gh.gql("BoardStamp", () => ({ search: { issueCount: 1, nodes: [{ updatedAt: UPDATED }] } }));
+  gh.gql("BoardList", () => ({ search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node] } }));
+  // Bob resolved the thread, which leaves the PR's updatedAt alone.
+  gh.gql("BoardThreads", () => ({ p0: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } }));
+});
+
+afterEach(() => {
+  queryClient.clear();
+  vi.unstubAllGlobals();
+});
+
+const load = () => queryClient.fetchQuery({ ...boardQuery(OWNER, REPO, ""), staleTime: 0 });
+
+describe("board loads", () => {
+  it("reread everything the first time after the page opens, even when the PR's updatedAt is unchanged", async () => {
+    const q = boardQuery(OWNER, REPO, "");
+    queryClient.setQueryData(q.queryKey, cachedBoard(performance.timeOrigin - 60_000));
+
+    const data = await load();
+
+    expect(gh.calls("BoardList")).toHaveLength(1);
+    expect(gh.calls("BoardThreads")).toHaveLength(1);
+    expect(data.facts[row.id].threads).toEqual([]);
+  });
+
+  it("keep data read since the page opened when the stamp is unchanged", async () => {
+    const q = boardQuery(OWNER, REPO, "");
+    queryClient.setQueryData(q.queryKey, cachedBoard(Date.now()));
+
+    const data = await load();
+
+    expect(gh.calls("BoardStamp")).toHaveLength(1);
+    expect(gh.calls("BoardList")).toHaveLength(0);
+    expect(data.facts[row.id].threads).toEqual(openThread);
+  });
+});
+
+describe("board facts", () => {
+  const withChecks = (contexts: unknown[], hasNextPage = false) =>
+    gh.gql("BoardList", () => ({
+      search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ ...node, statusCheckRollup: { state: "FAILURE", contexts: { pageInfo: { hasNextPage }, nodes: contexts } } }] },
+    }));
+
+  it("list failing check runs with their titles, and failing statuses", async () => {
+    withChecks([
+      { name: "dpulls", conclusion: "FAILURE", title: "Depends on  #97 #170" },
+      { name: "build", conclusion: "SUCCESS", title: "Build passed" },
+      { name: "lint", conclusion: null, title: null },
+      { context: "ci/jenkins", state: "ERROR" },
+      { context: "ci/docs", state: "SUCCESS" },
+    ]);
+    const data = await load();
+    expect(data.facts[row.id].failingChecks).toEqual([
+      { name: "dpulls", title: "Depends on  #97 #170" },
+      { name: "ci/jenkins", title: null },
+    ]);
+  });
+
+  it("leave failing checks unknown when there are too many to list", async () => {
+    withChecks([{ name: "build", conclusion: "SUCCESS", title: "Build passed" }], true);
+    const data = await load();
+    expect(data.facts[row.id].failingChecks).toBeNull();
+  });
+});

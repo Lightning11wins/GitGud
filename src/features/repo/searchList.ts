@@ -84,6 +84,9 @@ const ROW_FIELDS = `
   comments { totalCount }
 `;
 
+/** A pull request's list row. */
+export const PULL_ROW_FIELDS = `${SUBJECT_HEADER_FIELDS} ${PULL_HEADER_FIELDS} ${ROW_FIELDS} reviewDecision totalCommentsCount`;
+
 export const LIST_QUERY = gqlQuery("SearchList", "$q: String!, $first: Int!, $after: String", `
   search(type: ISSUE_ADVANCED, query: $q, first: $first, after: $after) {
     issueCount
@@ -94,9 +97,7 @@ export const LIST_QUERY = gqlQuery("SearchList", "$q: String!, $first: Int!, $af
         ${SUBJECT_HEADER_FIELDS} ${ISSUE_HEADER_FIELDS} ${ROW_FIELDS}
         linkedPrs: closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { totalCount nodes { state isDraft } }
       }
-      ... on PullRequest {
-        ${SUBJECT_HEADER_FIELDS} ${PULL_HEADER_FIELDS} ${ROW_FIELDS} reviewDecision totalCommentsCount
-      }
+      ... on PullRequest { ${PULL_ROW_FIELDS} }
     }
   }
 `);
@@ -313,9 +314,9 @@ function resolveStandIn(qc: QueryClient, s: StandIn, key: ((i: ListItem) => numb
  * loaded, so stale rows (e.g. closed issues in an is:open list) drop out; `loadMore` appends the next page.
  * `checks` holds the pull requests' check summaries, fetched in parallel by `CHECKS_QUERY`.
  * `standIns` names lists whose rows show until the first fetch lands, and over older cached rows while it
- * runs; the first that has rows wins.
+ * runs; the first that has rows wins. Nothing loads while `enabled` is false.
  */
-export function useSearchList(queryKey: QueryKey, search: string, standIns: StandIn[] = []) {
+export function useSearchList(queryKey: QueryKey, search: string, standIns: StandIn[] = [], enabled = true) {
   const qc = useQueryClient();
   const keyRef = useRef(queryKey);
   keyRef.current = queryKey;
@@ -336,13 +337,14 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
     queryKey,
     queryFn: listQueryFn(queryKey, search),
     placeholderData: () => borrow()?.data,
+    enabled,
   });
 
   const checksKey = keys.listChecks(queryKey);
   const checks = useQuery({
     queryKey: checksKey,
     queryFn: checksQueryFn(queryKey, search),
-    enabled: withChecks,
+    enabled: enabled && withChecks,
     placeholderData: () => borrow()?.checks,
   });
 
