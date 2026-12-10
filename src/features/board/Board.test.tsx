@@ -72,10 +72,16 @@ function board(pulls: { item: ListItem; facts: PullFacts }[]): BoardData {
 describe("boardColumns", () => {
   it("puts the viewer's drafts in Your drafts and leaves other people's drafts off", () => {
     const data = board([pull(1, alice, "2026-11-01T00:00:00Z", true), pull(2, alice, "2026-11-05T00:00:00Z"), pull(3, bob, "2026-11-02T00:00:00Z", true)]);
-    const cols = boardColumns(data, alice, "alice", false);
+    const cols = boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest" });
     expect(cols.drafts.map((c) => c.item.number)).toEqual([1]);
     expect(cols.yours.map((c) => c.item.number)).toEqual([2]);
     expect(Object.values(cols).flat().map((c) => c.item.number)).not.toContain(3);
+  });
+
+  it("orders cards by how long they've waited, either way", () => {
+    const data = board([pull(1, alice, "2026-11-05T00:00:00Z"), pull(2, alice, "2026-11-01T00:00:00Z"), pull(3, alice, "2026-11-03T00:00:00Z")]);
+    expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest" }).yours.map((c) => c.item.number)).toEqual([2, 3, 1]);
+    expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "shortest" }).yours.map((c) => c.item.number)).toEqual([1, 3, 2]);
   });
 });
 

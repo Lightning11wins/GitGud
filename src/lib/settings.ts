@@ -31,12 +31,14 @@ export interface Settings {
   tabSize: number;
   /** On the PR board, show PRs that need the user's review under "Needs your review" even while someone else reviews them. */
   boardShowReviewed: boolean;
+  /** PR board card order within each column, by how long each PR has waited. */
+  boardSort: "longest" | "shortest";
   /** Debug: show a "View as" picker on the PR board. */
   debugViewAs: boolean;
 }
 
 const KEY = "gitgud-settings";
-const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, debugViewAs: false };
+const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, boardSort: "longest", debugViewAs: false };
 
 function read(): Settings {
   try {

@@ -17,14 +17,14 @@
 import { memo, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { EyeIcon, PersonIcon, TriangleDownIcon, XIcon } from "@primer/octicons-react";
+import { EyeIcon, PersonIcon, SortDescIcon, TriangleDownIcon, XIcon } from "@primer/octicons-react";
 import { auth } from "@/auth/token";
 import { Avatar } from "@/components/Avatar";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { SelectMenu } from "@/components/SelectMenu";
 import { Spinner } from "@/components/Spinner";
 import { TitleText } from "@/components/TitleText";
-import { settings, updateSettings } from "@/lib/settings";
+import { settings, updateSettings, type Settings } from "@/lib/settings";
 import { useStore } from "@/lib/store";
 import { minuteTick } from "@/lib/time";
 import { tooltip } from "@/lib/tooltip";
@@ -41,8 +41,13 @@ export interface Card {
   placement: Placement;
 }
 
-/** The board's cards by column, longest-waiting first, with PRs others are reviewing last. */
-export function boardColumns(data: BoardData, me: Party, viewer: string, showReviewed: boolean): Record<Column, Card[]> {
+export interface ColumnOptions {
+  showReviewed: boolean;
+  sort: Settings["boardSort"];
+}
+
+/** The board's cards by column, in `sort` order, with PRs others are reviewing last. */
+export function boardColumns(data: BoardData, me: Party, viewer: string, { showReviewed, sort }: ColumnOptions): Record<Column, Card[]> {
   const out = Object.fromEntries(COLUMNS.map((c) => [c.id, [] as Card[]])) as Record<Column, Card[]>;
   for (const item of data.items) {
     const f = data.facts[item.id];
@@ -54,7 +59,8 @@ export function boardColumns(data: BoardData, me: Party, viewer: string, showRev
     out[placement.column].push({ item, waits, placement });
   }
   for (const cards of Object.values(out)) {
-    cards.sort((a, b) => +!!a.placement.othersReviewing.length - +!!b.placement.othersReviewing.length || a.placement.since.localeCompare(b.placement.since));
+    const dir = sort === "longest" ? 1 : -1;
+    cards.sort((a, b) => +!!a.placement.othersReviewing.length - +!!b.placement.othersReviewing.length || dir * a.placement.since.localeCompare(b.placement.since));
   }
   return out;
 }
@@ -225,6 +231,39 @@ function people(data: BoardData | undefined, me: Party): Party[] {
   return [...found.values()].sort((a, b) => a.login.localeCompare(b.login));
 }
 
+const SORTS: { value: Settings["boardSort"]; label: string }[] = [
+  { value: "longest", label: "Longest wait" },
+  { value: "shortest", label: "Shortest wait" },
+];
+
+function SortMenu() {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const sort = useStore(settings).boardSort;
+  return (
+    <>
+      <button className="btn invisible sm" aria-expanded={!!anchor} onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
+        <SortDescIcon size={16} />
+        {SORTS.find((s) => s.value === sort)?.label}
+        <TriangleDownIcon size={16} />
+      </button>
+      {anchor && (
+        <SelectMenu
+          anchor={anchor}
+          title="Sort by"
+          items={SORTS}
+          getKey={(s) => s.value}
+          getText={(s) => s.label}
+          renderItem={(s) => s.label}
+          initial={[sort]}
+          onApply={([value]) => updateSettings({ boardSort: value === "shortest" ? "shortest" : "longest" })}
+          onClose={() => setAnchor(null)}
+          filterable={false}
+        />
+      )}
+    </>
+  );
+}
+
 function ViewAs({ data, me, viewAs, setViewAs }: { data: BoardData | undefined; me: Party; viewAs: Party | null; setViewAs: (p: Party | null) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const list = useMemo(() => people(data, me), [data, me]);
@@ -273,7 +312,10 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
   const viewAs = prefs.debugViewAs ? viewAsParty : null;
   const as = viewAs?.login ?? me.login;
   const data = board.data;
-  const columns = useMemo(() => data && boardColumns(data, me, as, prefs.boardShowReviewed), [data, me, as, prefs.boardShowReviewed]);
+  const columns = useMemo(
+    () => data && boardColumns(data, me, as, { showReviewed: prefs.boardShowReviewed, sort: prefs.boardSort }),
+    [data, me, as, prefs.boardShowReviewed, prefs.boardSort],
+  );
   // Empty columns start as strips, unless every column is empty; clicking a title toggles them.
   const [expanded, setExpanded] = useState<ReadonlySet<Column>>(new Set());
   const collapsible = (c: Column) => !!columns && !columns[c].length && COLUMNS.some((o) => columns[o.id].length > 0);
@@ -298,6 +340,7 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
         {prefs.debugViewAs && <ViewAs data={data} me={me} viewAs={viewAs} setViewAs={setViewAs} />}
         <span className="grow" />
         <Spinner label="Checking for updates" show={board.isFetching && !!data} />
+        <SortMenu />
       </div>
       {board.error && (
         <ErrorBanner
