@@ -18,9 +18,13 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+
+const [sha, date] = execFileSync("git", ["log", "-1", "--format=%H%n%cI"], { encoding: "utf8" }).trim().split("\n");
 
 export default defineConfig({
   plugins: [react()],
+  define: { __GITGUD_COMMIT__: JSON.stringify({ sha, date }) },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

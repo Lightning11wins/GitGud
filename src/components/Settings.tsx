@@ -161,6 +161,13 @@ export function Settings() {
       <UsageBreakdown />
       <section className="box" style={{ padding: 16, marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>Debug</h3>
+        <p>
+          Version:{" "}
+          <a href={`https://github.com/Lightning11wins/gitgud/commit/${__GITGUD_COMMIT__.sha}`} target="_blank" rel="noopener noreferrer">
+            <code>{__GITGUD_COMMIT__.sha.slice(0, 7)}</code>
+          </a>
+          , committed <time dateTime={__GITGUD_COMMIT__.date}>{new Date(__GITGUD_COMMIT__.date).toLocaleString()}</time>
+        </p>
         <label className="row" style={{ gap: 6 }}>
           <input type="checkbox" checked={prefs.debugViewAs} onChange={(e) => updateSettings({ debugViewAs: e.target.checked })} />
           Show a "View as" picker on pull request boards, to see a board as another user would.
