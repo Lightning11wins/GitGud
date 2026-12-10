@@ -235,11 +235,9 @@ function toPullMeta(owner: string, repo: string, number: number, r: RawPullRespo
   // GitHub has no Checks permission for fine-grained tokens, so their private-repo rollups leave check runs out.
   const checkRunsHidden =
     r.isPrivate && !!getToken()?.startsWith("github_pat_") && !!commit?.checkSuites.totalCount && !rollup?.contexts.some((c) => c.__typename === "CheckRun");
-  const merged = mergedPulls.get(JSON.stringify(keys.pull(owner, repo, number)));
-  const lagging = merged && rest.state === "OPEN" && Date.now() - merged.at < MERGED_GRACE_MS ? merged.patch : undefined;
   return {
     ...rest,
-    ...lagging,
+    ...laggingPatch(owner, repo, number, rest),
     mergeSettings: {
       mergeCommitAllowed: r.mergeCommitAllowed,
       squashMergeAllowed: r.squashMergeAllowed,
@@ -441,17 +439,33 @@ export async function mergePull(input: { pullRequestId: string; mergeMethod: Mer
   return data.mergePullRequest.pullRequest;
 }
 
-/** PRs merged from this tab, so a lagging read can't show them open again. */
-const mergedPulls = new Map<string, { at: number; patch: Partial<PullMeta> }>();
-const MERGED_GRACE_MS = 120_000;
+/** Changes made to PRs from this tab, so a read that lags behind one can't undo it on screen. */
+const recentChanges = new Map<string, { at: number; before: Partial<PullMeta>; patch: Partial<PullMeta> }[]>();
+const LAG_GRACE_MS = 120_000;
 
-/** Shows the PR as merged right away and refetches it. */
-export async function markMerged(owner: string, repo: string, number: number, patch: Partial<PullMeta>) {
+/**
+ * Shows `patch` on the PR right away and refetches it. For a while after, a read whose fields still
+ * equal `before` lags behind the change, so it shows `patch` too.
+ */
+export async function markChanged(owner: string, repo: string, number: number, before: Partial<PullMeta>, patch: Partial<PullMeta>) {
   const key = keys.pull(owner, repo, number);
-  mergedPulls.set(JSON.stringify(key), { at: Date.now(), patch });
+  const id = JSON.stringify(key);
+  const now = Date.now();
+  const kept = (recentChanges.get(id) ?? []).filter((c) => now - c.at < LAG_GRACE_MS);
+  recentChanges.set(id, [...kept, { at: now, before, patch }]);
   await queryClient.cancelQueries({ queryKey: key });
   patchPull(owner, repo, number, patch);
   return refreshPull(owner, repo, number);
+}
+
+/** The patches of recent changes that `read` lags behind, merged in the order they were made. */
+function laggingPatch(owner: string, repo: string, number: number, read: Partial<PullMeta>): Partial<PullMeta> {
+  const now = Date.now();
+  const changes = recentChanges.get(JSON.stringify(keys.pull(owner, repo, number))) ?? [];
+  const lagging = changes.filter(
+    (c) => now - c.at < LAG_GRACE_MS && Object.entries(c.before).every(([k, v]) => JSON.stringify(read[k as keyof PullMeta]) === JSON.stringify(v)),
+  );
+  return Object.assign({}, ...lagging.map((c) => c.patch));
 }
 
 export interface MergeMessages {
