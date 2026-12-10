@@ -24,6 +24,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, gzipSync } from "node:zlib";
+import { SECURITY_HEADERS } from "./headers.mjs";
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1]]] : acc), []),
@@ -53,36 +54,12 @@ const TYPES = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-const IMG_HOSTS = "https://*.githubusercontent.com https://github.com https://*.github.com https://*.githubassets.com";
-export const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${IMG_HOSTS}`,
-  `media-src 'self' ${IMG_HOSTS}`,
-  "connect-src 'self' https://api.github.com",
-  "worker-src 'self' blob:",
-  "font-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-  "require-trusted-types-for 'script'",
-  "trusted-types default gitgud-mermaid gitgud-markdown dompurify",
-].join("; ");
-
-const SECURITY_HEADERS = {
-  "Content-Security-Policy": CSP,
-  "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-  "X-Frame-Options": "DENY",
-  "Cross-Origin-Opener-Policy": "same-origin",
-  "Cross-Origin-Resource-Policy": "same-origin",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+const HEADERS = {
+  ...SECURITY_HEADERS,
   ...(TLS ? { "Strict-Transport-Security": "max-age=31536000" } : {}),
 };
 
-const TEXT_HEADERS = { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" };
+const TEXT_HEADERS = { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" };
 
 const cache = new Map();
 
@@ -139,7 +116,7 @@ async function handle(req, res) {
     const entry = await load(file);
     const accept = String(req.headers["accept-encoding"] ?? "");
     const headers = {
-      ...SECURITY_HEADERS,
+      ...HEADERS,
       "Content-Type": entry.type,
       "Cache-Control": asset && isAsset ? "public, max-age=31536000, immutable" : "no-cache",
       Vary: "Accept-Encoding",

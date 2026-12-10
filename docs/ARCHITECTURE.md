@@ -26,7 +26,8 @@ src/
     pull/       PR page shell, header, tabs, merge box, commits, checks, compare/new PR
     diff/       Files changed: split diff, file tree, highlighting worker
     review/     review threads, pending review, submit review
-server/serve.mjs  static server with CSP and compression
+server/serve.mjs  static server with CSP and compression; headers.mjs holds the security headers
+deploy/apache/  release installer and Apache config
 ```
 
 ## Data and caching
@@ -68,6 +69,7 @@ server/serve.mjs  static server with CSP and compression
 - Put feature CSS in a `.css` file next to the feature and import it from the feature's entry component.
 - Keyboard: `useHotkey` from `lib/hotkeys.ts`. Core keys: `j`/`k` move, `/` jump box, `r` reply, `n`/`p` next/prev file, Ctrl+Enter submit, Esc cancel.
 - Routes mirror github.com paths (see `App.tsx`). The header has an "Open on GitHub" link for every page.
+- The app may be served under a base path (`vite build --base`). Router links and `navigate` take in-app paths; a URL written anywhere else, like a raw `href`, converts with `toBrowserPath` and `fromBrowserPath` in `lib/githubUrl.ts`.
 - Error messages start with "Failed to ..." and include the offending value.
 - Tab bars: `.tabs` is the container; each tab needs `.tab` (and `.active`). Other children, like buttons, keep their own styles.
 - Hover text: spread `tooltip(text)` from `lib/tooltip.ts` (`"label"` for icon-only controls) for GitHub's dark tooltip, not `title`. Keep `title` only for the full text of truncated strings and `RelativeTime`, where GitHub keeps the browser's.

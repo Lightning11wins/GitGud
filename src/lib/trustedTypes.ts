@@ -16,7 +16,7 @@
 
 import DOMPurify, { type Config, type WindowLike } from "dompurify";
 
-// Trusted Types policies. The CSP in server/serve.mjs lets only these and DOMPurify's write HTML or load
+// Trusted Types policies. The CSP in server/headers.mjs lets only these and DOMPurify's write HTML or load
 // scripts, so no other string reaches `innerHTML` or `new Worker` unchecked.
 
 type PolicyFactory = NonNullable<WindowLike["trustedTypes"]>;

@@ -56,6 +56,21 @@ tailscale serve --bg --https=443 http://127.0.0.1:4483
 
 A reverse proxy like Caddy or nginx also works. The server sets a strict Content-Security-Policy and other security headers, so the proxy only needs to pass responses through.
 
+## Deploy on a web server
+
+Each [release](https://github.com/Lightning11wins/gitgud/releases) has a static build that any web server can serve, without Node. [`deploy/apache/deploy.sh`](deploy/apache/deploy.sh) installs it, and the same command updates it:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Lightning11wins/gitgud/main/deploy/apache/deploy.sh
+bash deploy.sh --dir /var/www/html/gitgud --base /gitgud/
+```
+
+`--base` is the URL path the site is served at. `--version v0.2.0` installs that release instead of the latest. Files that only the previous release has stay until the next deploy, so pages open during an update keep working.
+
+[`deploy/apache/gitgud.conf`](deploy/apache/gitgud.conf) configures Apache 2.4: security headers, caching, and the app at every page URL. Other servers need the headers in `server/headers.mjs` and must serve `index.html` for paths that aren't files.
+
+Every page on the site's origin (scheme and host) can read the tokens stored there, so a host of its own, like `gitgud.example.org`, is safer than a folder on a site with other content.
+
 ## Tokens
 
 A classic token with `repo`, `read:org`, and `read:project` scopes covers everything; without `read:project`, timelines leave out project events. A fine-grained token works with read/write access to Contents, Issues, and Pull requests, plus read access to Metadata, Actions, and Commit statuses, and for organizations, Members and Projects; check runs may be missing, since fine-grained tokens can't be granted the Checks permission. `gh auth token` prints the GitHub CLI's token.

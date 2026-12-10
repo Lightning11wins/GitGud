@@ -26,5 +26,5 @@ export default defineConfig({
   },
   worker: { format: "es" },
   build: { target: "es2022", sourcemap: true },
-  test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
+  test: { environment: "node", include: ["src/**/*.test.{ts,tsx}", "server/**/*.test.mjs"] },
 });
