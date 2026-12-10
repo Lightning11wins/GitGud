@@ -120,6 +120,13 @@ const RELOAD_MS = 5 * 60_000;
 /** PRs whose threads load in one request. */
 const THREAD_BATCH = 25;
 
+/**
+ * Whether data read at `at` is under `maxAge` ms old and from since this page opened. The first
+ * load after opening rereads everything: resolving a thread, reactions, and checks don't change
+ * `updatedAt`, so nothing cheaper shows whether they changed while the page was closed.
+ */
+const isFresh = (at: number, maxAge: number) => at > Math.max(Date.now() - maxAge, performance.timeOrigin);
+
 const toParty = (a: RawActor | undefined): Party | null =>
   a ? { login: a.login, avatarUrl: a.avatarUrl, ...(a.__typename === "Bot" && { isBot: true }) } : null;
 
@@ -206,7 +213,7 @@ async function loadThreads(pulls: ThreadsPull[], updatedAt: Record<string, strin
   const fetch: ThreadsPull[] = [];
   for (const p of pulls) {
     const cached = queryClient.getQueryState<ReviewThread[]>(keys.reviewThreads(p.owner, p.repo, p.number));
-    if (cached?.data && cached.dataUpdatedAt > Date.parse(updatedAt[p.id]) && cached.dataUpdatedAt > Date.now() - THREADS_RECHECK_MS) out[p.id] = fromReviewThreads(cached.data);
+    if (cached?.data && cached.dataUpdatedAt > Date.parse(updatedAt[p.id]) && isFresh(cached.dataUpdatedAt, THREADS_RECHECK_MS)) out[p.id] = fromReviewThreads(cached.data);
     else fetch.push(p);
   }
   const batches: ThreadsPull[][] = [];
@@ -269,7 +276,7 @@ async function loadBoard(search: string, prev: BoardData | undefined): Promise<B
     for (const { requestedReviewer: r } of p.reviewRequests.nodes) if (r?.__typename === "Team" && r.combinedSlug && r.id) teams.set(r.combinedSlug, r.id);
     const read = prev?.threadsRead[p.id];
     if (!p.reviewThreads.totalCount) threadsRead[p.id] = { updatedAt: p.updatedAt, at: now };
-    else if (read && prev?.facts[p.id] && read.updatedAt === p.updatedAt && read.at > now - THREADS_RECHECK_MS) {
+    else if (read && prev?.facts[p.id] && read.updatedAt === p.updatedAt && isFresh(read.at, THREADS_RECHECK_MS)) {
       facts[p.id].threads = prev.facts[p.id].threads;
       threadsRead[p.id] = read;
     } else {
@@ -308,13 +315,18 @@ export function boardKey(owner: string, repo: string, search: string): QueryKey 
 
 async function boardQueryFn(key: QueryKey, search: string): Promise<BoardData> {
   const cached = queryClient.getQueryData<BoardData>(key) ?? (await persistedData<BoardData>(key));
-  if (cached && cached.loadedAt > Date.now() - RELOAD_MS && (await fetchStamp(search)) === cached.stamp) return cached;
+  if (cached && isFresh(cached.loadedAt, RELOAD_MS) && (await fetchStamp(search)) === cached.stamp) return cached;
   return loadBoard(search, cached);
+}
+
+/** Query options for a repo's board data, for the user's search text `q`. */
+export function boardQuery(owner: string, repo: string, q: string) {
+  const search = boardSearch(owner, repo, q);
+  const key = boardKey(owner, repo, search);
+  return { queryKey: key, queryFn: () => boardQueryFn(key, search) };
 }
 
 /** A repo's board data for the user's search text `q`. */
 export function useBoard(owner: string, repo: string, q: string) {
-  const search = boardSearch(owner, repo, q);
-  const key = boardKey(owner, repo, search);
-  return useQuery({ queryKey: key, queryFn: () => boardQueryFn(key, search) });
+  return useQuery(boardQuery(owner, repo, q));
 }
