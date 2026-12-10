@@ -1,4 +1,5 @@
 # Publishes a GitHub Release for each pushed version tag, with a static build for deploy/apache/deploy.sh.
+# The notes list the PRs since the previous version tag, then the commits that aren't in those PRs.
 # The build's base path is a placeholder that deploy.sh replaces with the site's path.
 name: Release
 
@@ -14,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
@@ -27,7 +30,25 @@ jobs:
         run: |
           tar -czf gitgud.tar.gz -C dist .
           sha256sum gitgud.tar.gz > gitgud.tar.gz.sha256
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^")
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$GITHUB_REF_NAME" -f previous_tag_name="$previous" --jq .body > notes.md
+          commits=$(git rev-list --no-merges "$previous..$GITHUB_REF_NAME")
+          other=""
+          for sha in $commits; do
+            in_pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" --jq 'any(.[]; .merged_at != null)')
+            if [ "$in_pr" = false ]; then
+              other+="$(git log -1 --format='- %s' "$sha")"$'\n'
+            fi
+          done
+          if [ -n "$other" ]; then
+            printf '\n\n## Other commits\n%s' "$other" >> notes.md
+          fi
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" gitgud.tar.gz gitgud.tar.gz.sha256 --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" gitgud.tar.gz gitgud.tar.gz.sha256 --verify-tag --notes-file notes.md
