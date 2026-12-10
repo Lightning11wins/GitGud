@@ -17,7 +17,8 @@
 import { gql } from "@/api/client";
 import { gqlMutation } from "@/api/operation";
 import { keys } from "@/api/keys";
-import { persistQueryData, queryClient } from "@/api/queryClient";
+import type { Release } from "@/api/heldChanges";
+import { holdPatch, persistQueryData, queryClient } from "@/api/queryClient";
 import type { SubjectKind } from "@/api/prefetch";
 import { REACTION_FIELDS, type ReactionContent, type ReactionGroup, type SubjectMeta } from "@/api/types";
 import { ISSUE_COMMENT_FIELDS } from "./queries";
@@ -166,14 +167,19 @@ export function subjectKey(kind: SubjectKind, owner: string, repo: string, numbe
   return kind === "issue" ? keys.issue(owner, repo, number) : keys.pull(owner, repo, number);
 }
 
-/** Patches the cached issue/PR metadata in place and persists it. */
-export function patchSubject(kind: SubjectKind, owner: string, repo: string, number: number, patch: (s: SubjectMeta) => Partial<SubjectMeta>) {
+/**
+ * Shows a change made from this tab on the cached issue/PR metadata, holding it while GitHub's reads
+ * lag behind (`holdPatch`). Release the hold if the change fails.
+ */
+export function patchSubject(kind: SubjectKind, owner: string, repo: string, number: number, patch: (s: SubjectMeta) => Partial<SubjectMeta>): Release {
   const key = subjectKey(kind, owner, repo, number);
-  if (!queryClient.getQueryData(key)) return;
-  // An in-flight refetch started before this change would overwrite it.
+  const old = queryClient.getQueryData<SubjectMeta>(key);
+  if (!old || !("id" in old)) return () => {};
+  // An in-flight refetch started before this change would flash the old values.
   void queryClient.cancelQueries({ queryKey: key, exact: true });
-  queryClient.setQueryData<SubjectMeta>(key, (old) => (old && "id" in old ? { ...old, ...patch(old) } : old));
+  const release = holdPatch<SubjectMeta>(key, patch(old));
   persistQueryData(key);
+  return release;
 }
 
 /** Refetches the subject metadata and its timeline after a change. */

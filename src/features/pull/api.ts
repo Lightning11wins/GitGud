@@ -19,7 +19,8 @@ import { GitHubError, gql, gqlAll, gqlPartial, isNotFound, repoRestPath, rest } 
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { registerPathPrefetcher, registerPrefetcher, speculate } from "@/api/prefetch";
-import { queryClient } from "@/api/queryClient";
+import type { Release } from "@/api/heldChanges";
+import { holdPatch, queryClient } from "@/api/queryClient";
 import { ACTOR_FIELDS, PULL_HEADER_FIELDS, SUBJECT_META_FIELDS, type Actor, type SubjectMeta } from "@/api/types";
 import { getToken, onEraseLocalData } from "@/auth/token";
 import { prefetchTimeline } from "@/features/conversation/timeline";
@@ -220,13 +221,13 @@ export async function fetchPull(owner: string, repo: string, number: number): Pr
     checksForbidden = true;
     data = await gql<RawPullResponse>(pullQuery(false), vars);
   }
-  const pull = toPullMeta(owner, repo, number, data.repository, checksForbidden);
+  const pull = toPullMeta(data.repository, checksForbidden);
   if (!pull) throw new GitHubError(`Failed to find pull request ${owner}/${repo}#${number}`, 404);
   return pull;
 }
 
 /** `PullMeta` from one `pullQuery` response's repository, or undefined when the PR is missing. */
-function toPullMeta(owner: string, repo: string, number: number, r: RawPullResponse["repository"], checksForbidden: boolean): PullMeta | undefined {
+function toPullMeta(r: RawPullResponse["repository"], checksForbidden: boolean): PullMeta | undefined {
   const pr = r?.pullRequest;
   if (!r || !pr) return undefined;
   const { headCommit, ...rest } = pr;
@@ -237,7 +238,6 @@ function toPullMeta(owner: string, repo: string, number: number, r: RawPullRespo
     r.isPrivate && !!getToken()?.startsWith("github_pat_") && !!commit?.checkSuites.totalCount && !rollup?.contexts.some((c) => c.__typename === "CheckRun");
   return {
     ...rest,
-    ...laggingPatch(owner, repo, number, rest),
     mergeSettings: {
       mergeCommitAllowed: r.mergeCommitAllowed,
       squashMergeAllowed: r.squashMergeAllowed,
@@ -269,7 +269,7 @@ export async function fetchPullsBatch(refs: { owner: string; repo: string; numbe
   const failed = new Set(errors.map((e) => e.path?.[0]));
   return refs.flatMap((ref, i) => {
     if (failed.has(`p${i}`)) return [];
-    const pull = toPullMeta(ref.owner, ref.repo, ref.number, data[`p${i}`], forbidden[i]);
+    const pull = toPullMeta(data[`p${i}`], forbidden[i]);
     return pull ? [{ ref, pull }] : [];
   });
 }
@@ -290,12 +290,15 @@ registerPrefetcher("pull", (owner, repo, number) =>
   ]),
 );
 
-/** Updates the cached PR in place, e.g. for optimistic edits. */
-export function patchPull(owner: string, repo: string, number: number, patch: Partial<PullMeta>) {
+/**
+ * Shows a change made from this tab on the cached PR, holding it while GitHub's reads lag behind
+ * (`holdPatch`). Release the hold if the change fails.
+ */
+export function patchPull(owner: string, repo: string, number: number, patch: Partial<PullMeta>): Release {
   const key = keys.pull(owner, repo, number);
-  // An in-flight refetch started before this change would overwrite it.
+  // An in-flight refetch started before this change would flash the old values.
   void queryClient.cancelQueries({ queryKey: key, exact: true });
-  queryClient.setQueryData<PullMeta>(key, (old) => (old ? { ...old, ...patch } : old));
+  return holdPatch<PullMeta>(key, patch);
 }
 
 /** Refetches the PR and its timeline after a state change. */
@@ -437,35 +440,6 @@ export async function mergePull(input: { pullRequestId: string; mergeMethod: Mer
     { input },
   );
   return data.mergePullRequest.pullRequest;
-}
-
-/** Changes made to PRs from this tab, so a read that lags behind one can't undo it on screen. */
-const recentChanges = new Map<string, { at: number; before: Partial<PullMeta>; patch: Partial<PullMeta> }[]>();
-const LAG_GRACE_MS = 120_000;
-
-/**
- * Shows `patch` on the PR right away and refetches it. For a while after, a read whose fields still
- * equal `before` lags behind the change, so it shows `patch` too.
- */
-export async function markChanged(owner: string, repo: string, number: number, before: Partial<PullMeta>, patch: Partial<PullMeta>) {
-  const key = keys.pull(owner, repo, number);
-  const id = JSON.stringify(key);
-  const now = Date.now();
-  const kept = (recentChanges.get(id) ?? []).filter((c) => now - c.at < LAG_GRACE_MS);
-  recentChanges.set(id, [...kept, { at: now, before, patch }]);
-  await queryClient.cancelQueries({ queryKey: key });
-  patchPull(owner, repo, number, patch);
-  return refreshPull(owner, repo, number);
-}
-
-/** The patches of recent changes that `read` lags behind, merged in the order they were made. */
-function laggingPatch(owner: string, repo: string, number: number, read: Partial<PullMeta>): Partial<PullMeta> {
-  const now = Date.now();
-  const changes = recentChanges.get(JSON.stringify(keys.pull(owner, repo, number))) ?? [];
-  const lagging = changes.filter(
-    (c) => now - c.at < LAG_GRACE_MS && Object.entries(c.before).every(([k, v]) => JSON.stringify(read[k as keyof PullMeta]) === JSON.stringify(v)),
-  );
-  return Object.assign({}, ...lagging.map((c) => c.patch));
 }
 
 export interface MergeMessages {

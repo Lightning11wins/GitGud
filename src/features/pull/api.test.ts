@@ -14,9 +14,11 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
+import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { GitHubError } from "@/api/client";
-import { deleteBranch, fetchPull, markChanged } from "./api";
+import { queryClient } from "@/api/queryClient";
+import { deleteBranch, patchPull, pullQueryOptions, type PullMeta } from "./api";
 
 const github = vi.hoisted(() => ({ pull: {} as Record<string, unknown>, deleteRef: async () => {} }));
 vi.mock("@/api/client", async (actual) => ({
@@ -36,24 +38,14 @@ vi.mock("@/api/client", async (actual) => ({
 
 const OLD_REF = { id: "REF_kwDOVldZ47NyZWZzL2hlYWRzL3ByLWJvYXJk" };
 
-describe("markChanged", () => {
+describe("patchPull", () => {
   it("keeps a deleted branch deleted when a read lags behind the deletion", async () => {
     github.pull = { number: 2, state: "MERGED", headRef: OLD_REF };
-    await markChanged("acme", "app", 2, { headRef: OLD_REF }, { headRef: null });
-    expect((await fetchPull("acme", "app", 2)).headRef).toBeNull();
-
-    // Restored elsewhere: the read no longer matches the state before the deletion.
-    github.pull = { number: 2, state: "MERGED", headRef: { id: "REF_kwDOVldZ47NyZWZzL2hlYWRzL3ByLWJvYXJl" } };
-    expect((await fetchPull("acme", "app", 2)).headRef).toEqual({ id: "REF_kwDOVldZ47NyZWZzL2hlYWRzL3ByLWJvYXJl" });
-  });
-
-  it("keeps every recent change when a read lags behind all of them", async () => {
-    github.pull = { number: 3, state: "OPEN", headRef: OLD_REF };
-    await markChanged("acme", "app", 3, { state: "OPEN" }, { state: "MERGED" });
-    await markChanged("acme", "app", 3, { headRef: OLD_REF }, { headRef: null });
-    const pull = await fetchPull("acme", "app", 3);
-    expect(pull.state).toBe("MERGED");
-    expect(pull.headRef).toBeNull();
+    const options = pullQueryOptions("acme", "app", 2);
+    await queryClient.fetchQuery(options);
+    patchPull("acme", "app", 2, { headRef: null });
+    await queryClient.fetchQuery({ ...options, staleTime: 0 });
+    expect(queryClient.getQueryData<PullMeta>(options.queryKey)!.headRef).toBeNull();
   });
 });
 

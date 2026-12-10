@@ -19,6 +19,7 @@ import { experimental_createQueryPersister, type PersistedQuery } from "@tanstac
 import { clear, createStore, del, entries, get, getMany, keys as storedKeys, promisifyRequest, set } from "idb-keyval";
 import { getToken } from "@/auth/token";
 import { AuthError, GitHubError } from "./client";
+import { createHeldChanges } from "./heldChanges";
 import { syncSubjects } from "./subjects";
 
 const cacheDb = createStore("gitgud-cache", "queries");
@@ -70,6 +71,9 @@ export const queryClient = new QueryClient({
   },
 });
 
+// Before subject sync, so a lagging read is corrected before it spreads to other copies.
+const heldChanges = createHeldChanges(queryClient, persistQueryData);
+export const { hold: holdChange, holdPatch } = heldChanges;
 syncSubjects(queryClient);
 
 /** Query key roots that `restoreRecent` loads at startup: lists and their counts, which pages show first. */
@@ -106,6 +110,7 @@ export function readRecent(): Promise<{ apply: () => void }> {
 /** Empties the cache in memory and in IndexedDB. Requests in flight are cancelled, and their results never stored. */
 export async function clearCache() {
   generation++;
+  heldChanges.clear();
   await queryClient.cancelQueries();
   queryClient.clear();
   await clear(cacheDb);

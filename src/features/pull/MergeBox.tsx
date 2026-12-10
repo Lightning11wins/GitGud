@@ -39,7 +39,7 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { Popover } from "@/components/Popover";
 import { Spinner } from "@/components/Spinner";
 import { useStore } from "@/lib/store";
-import { deleteBranch, fetchMergeMessages, markChanged, mergePull, patchPull, refreshPull, restoreBranch, setDraft, type MergeMethod, type PullMeta } from "./api";
+import { deleteBranch, fetchMergeMessages, mergePull, patchPull, refreshPull, restoreBranch, setDraft, type MergeMethod, type PullMeta } from "./api";
 import { CheckRow, checkName, OutcomeIcon, sortChecks, summarize } from "./checks";
 import { BranchName, plural } from "./util";
 import { tooltip } from "@/lib/tooltip";
@@ -303,6 +303,7 @@ function MergeabilitySection({ pull, owner, repo, recheck }: { pull: PullMeta; o
     setError(null);
     try {
       await fn();
+      await refreshPull(owner, repo, pull.number);
     } catch (e) {
       setError(e);
     }
@@ -551,7 +552,8 @@ function MergeConfirm({ pull, owner, repo, method, onCancel }: { pull: PullMeta;
       setBusy(false);
       return;
     }
-    await markChanged(owner, repo, pull.number, { state: "OPEN" }, { ...merged, state: "MERGED" });
+    patchPull(owner, repo, pull.number, { ...merged, state: "MERGED" });
+    await refreshPull(owner, repo, pull.number);
   };
   const confirmLabel = METHODS.find((m) => m.method === method)!.confirm;
   return (
@@ -613,6 +615,7 @@ function ClosedBox({ pull, owner, repo }: { pull: PullMeta; owner: string; repo:
     setError(null);
     try {
       await fn();
+      await refreshPull(owner, repo, pull.number);
     } catch (e) {
       setError(e);
     }
@@ -628,7 +631,7 @@ function ClosedBox({ pull, owner, repo }: { pull: PullMeta; owner: string; repo:
         onClick={() =>
           run("delete", async () => {
             await deleteBranch(pull.headRef!.id);
-            await markChanged(owner, repo, pull.number, { headRef: pull.headRef }, { headRef: null });
+            patchPull(owner, repo, pull.number, { headRef: null });
           })
         }
       >
@@ -641,7 +644,7 @@ function ClosedBox({ pull, owner, repo }: { pull: PullMeta; owner: string; repo:
         onClick={() =>
           run("restore", async () => {
             const ref = await restoreBranch(headRepo!.owner.login, headRepo!.name, pull.headRefName, pull.headRefOid);
-            await markChanged(owner, repo, pull.number, { headRef: null }, { headRef: { id: (ref as { node_id: string }).node_id } });
+            patchPull(owner, repo, pull.number, { headRef: { id: (ref as { node_id: string }).node_id } });
           })
         }
       >
