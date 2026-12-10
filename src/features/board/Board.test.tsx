@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // GitGud, a fast client for GitHub issues and pull requests.
 // Copyright (C) 2026  LightSys Technology Services, Inc.
 //
@@ -14,11 +15,19 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListItem } from "@/features/repo/searchList";
-import { boardColumns } from "./Board";
+import { auth } from "@/auth/token";
+import { Board, boardColumns } from "./Board";
 import type { BoardData } from "./data";
 import type { Party, PullFacts } from "./rules";
+
+const shown = vi.hoisted(() => ({ data: undefined as BoardData | undefined }));
+vi.mock("./data", async (load) => ({ ...(await load<typeof import("./data")>()), useBoard: () => ({ data: shown.data, error: null, isFetching: false }) }));
+
+afterEach(cleanup);
 
 const alice: Party = { login: "alice", avatarUrl: "https://avatars.githubusercontent.com/u/2" };
 const bob: Party = { login: "bob", avatarUrl: "https://avatars.githubusercontent.com/u/3" };
@@ -67,5 +76,25 @@ describe("boardColumns", () => {
     expect(cols.drafts.map((c) => c.item.number)).toEqual([1]);
     expect(cols.yours.map((c) => c.item.number)).toEqual([2]);
     expect(Object.values(cols).flat().map((c) => c.item.number)).not.toContain(3);
+  });
+});
+
+describe("Board", () => {
+  it("starts empty columns collapsed and expands one when its title is clicked", () => {
+    auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
+    shown.data = board([pull(2, alice, "2026-11-05T00:00:00Z")]);
+    render(
+      <MemoryRouter>
+        <Board owner="acme" repo="app" q="" />
+      </MemoryRouter>,
+    );
+    const review = screen.getByRole("button", { name: /Needs your review/ });
+    expect(review.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: /Your PRs/ })).toBeNull();
+    expect(screen.queryByText("Nothing here")).toBeNull();
+
+    fireEvent.click(review);
+    expect(review.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByText("Nothing here")).toHaveLength(1);
   });
 });

@@ -148,7 +148,17 @@ const BoardCard = memo(function BoardCard({ card, viewer, column }: { card: Card
 
 const CARD_ESTIMATE = 92;
 
-function BoardColumn({ column, cards, viewer }: { column: (typeof COLUMNS)[number]; cards: Card[]; viewer: string }) {
+interface BoardColumnProps {
+  column: (typeof COLUMNS)[number];
+  cards: Card[];
+  viewer: string;
+  /** Show only the title and count, in a slim strip. */
+  collapsed: boolean;
+  /** Collapses or expands the column from its title; absent when it can't collapse. */
+  onToggle?: () => void;
+}
+
+function BoardColumn({ column, cards, viewer, collapsed, onToggle }: BoardColumnProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: cards.length,
@@ -157,12 +167,32 @@ function BoardColumn({ column, cards, viewer }: { column: (typeof COLUMNS)[numbe
     overscan: 6,
     getItemKey: (i) => cards[i].item.id,
   });
+  const title = (
+    <>
+      {column.title}
+      <span className="counter">{cards.length}</span>
+    </>
+  );
+  const head = (
+    <h2 className="board-col-head">
+      {onToggle ? (
+        <button type="button" className="board-col-toggle" aria-expanded={!collapsed} onClick={onToggle} {...tooltip(collapsed ? "Expand" : "Collapse")}>
+          {title}
+        </button>
+      ) : (
+        title
+      )}
+    </h2>
+  );
+  if (collapsed)
+    return (
+      <section className="board-col" data-collapsed aria-label={column.title}>
+        {head}
+      </section>
+    );
   return (
     <section className="board-col" data-needs-you={column.needsYou && cards.length > 0} aria-label={column.title}>
-      <h2 className="board-col-head">
-        {column.title}
-        <span className="counter">{cards.length}</span>
-      </h2>
+      {head}
       <div ref={scrollRef} className="board-col-body">
         {cards.length === 0 ? (
           <p className="board-empty muted">Nothing here</p>
@@ -244,8 +274,19 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
   const as = viewAs?.login ?? me.login;
   const data = board.data;
   const columns = useMemo(() => data && boardColumns(data, me, as, prefs.boardShowReviewed), [data, me, as, prefs.boardShowReviewed]);
+  // Empty columns start as strips, unless every column is empty; clicking a title toggles them.
+  const [expanded, setExpanded] = useState<ReadonlySet<Column>>(new Set());
+  const collapsible = (c: Column) => !!columns && !columns[c].length && COLUMNS.some((o) => columns[o.id].length > 0);
+  const collapse = (c: Column) => collapsible(c) && !expanded.has(c);
+  const toggle = (c: Column) =>
+    setExpanded((s) => {
+      const next = new Set(s);
+      if (!next.delete(c)) next.add(c);
+      return next;
+    });
   const bodyRef = useRef<HTMLDivElement>(null);
   const top = useDocumentTop(bodyRef);
+  const grid = columns ? COLUMNS.map((c) => (collapse(c.id) ? "var(--board-strip)" : "minmax(200px, 1fr)")).join(" ") : undefined;
 
   return (
     <div className="board">
@@ -273,9 +314,9 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
           Showing the {data.items.length.toLocaleString()} most recently updated of {data.total.toLocaleString()} open pull requests. Narrow the search to see the rest.
         </div>
       )}
-      <div ref={bodyRef} className="board-cols" style={{ "--board-top": `${top}px` } as CSSProperties}>
+      <div ref={bodyRef} className="board-cols" style={{ "--board-top": `${top}px`, gridTemplateColumns: grid } as CSSProperties}>
         {columns
-          ? COLUMNS.map((c) => <BoardColumn key={c.id} column={c} cards={columns[c.id]} viewer={as} />)
+          ? COLUMNS.map((c) => <BoardColumn key={c.id} column={c} cards={columns[c.id]} viewer={as} collapsed={collapse(c.id)} onToggle={collapsible(c.id) ? () => toggle(c.id) : undefined} />)
           : !board.error && (
               <div className="blankslate board-loading">
                 <Spinner size={20} label="Loading pull requests" />
