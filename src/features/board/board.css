@@ -31,7 +31,7 @@
   gap: 6px;
 }
 .board-cols {
-  --board-strip: 36px;
+  --board-strip: 40px;
   display: grid;
   grid-template-columns: repeat(6, minmax(200px, 1fr));
   gap: 8px;
@@ -77,21 +77,23 @@
 .board-col-toggle:hover {
   background: var(--bg-hover);
 }
-/* A collapsed column: the whole strip toggles, with its title reading top to bottom. */
+/* A collapsed column: the whole strip toggles, with its count upright on top and its title reading top to bottom. */
 .board-col[data-collapsed] .board-col-head {
   flex: 1;
   align-items: stretch;
   padding: 4px;
 }
 .board-col[data-collapsed] .board-col-toggle {
-  writing-mode: vertical-rl;
+  flex-direction: column;
   margin: 0;
   padding: 6px 0;
-  white-space: nowrap;
 }
-/* Only empty columns collapse, so their count says nothing. */
 .board-col[data-collapsed] .counter {
-  display: none;
+  order: -1;
+}
+.board-col[data-collapsed] .board-col-title {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
 }
 .board-col-body {
   height: max(320px, calc(100vh - var(--board-top, 0px) - 56px));
