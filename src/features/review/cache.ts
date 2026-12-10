@@ -15,7 +15,8 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { keys } from "@/api/keys";
-import { persistQueryData, queryClient } from "@/api/queryClient";
+import { sameData, type Release } from "@/api/heldChanges";
+import { holdChange, persistQueryData, queryClient } from "@/api/queryClient";
 import type { ReviewComment, ReviewThread } from "@/api/types";
 
 interface PrRef {
@@ -24,24 +25,26 @@ interface PrRef {
   number: number;
 }
 
-/** Replaces one thread in the cached thread list and persists it; return null from `fn` to remove it. */
-export async function patchThread({ owner, repo, number }: PrRef, threadId: string, fn: (t: ReviewThread) => ReviewThread | null) {
+/**
+ * Shows a change made from this tab to one cached thread and persists it; return null from `fn` to
+ * remove the thread. Reads whose copy of the thread still has the changed fields' old values lag
+ * behind the change and get it too, for a while (`holdChange`). Release the hold if the change fails.
+ */
+export async function patchThread({ owner, repo, number }: PrRef, threadId: string, fn: (t: ReviewThread) => ReviewThread | null): Promise<Release> {
   const key = keys.reviewThreads(owner, repo, number);
-  // A fetch already in flight would overwrite this edit with pre-mutation data.
+  // A fetch already in flight would flash the old values.
   await queryClient.cancelQueries({ queryKey: key });
-  queryClient.setQueryData<ReviewThread[]>(key, (list) => {
-    if (!list) return list;
-    const out: ReviewThread[] = [];
-    for (const t of list) {
-      if (t.id !== threadId) out.push(t);
-      else {
-        const next = fn(t);
-        if (next) out.push(next);
-      }
-    }
-    return out;
+  const old = queryClient.getQueryData<ReviewThread[]>(key)?.find((t) => t.id === threadId);
+  if (!old) return () => {};
+  const next = fn(old);
+  const fields = (Object.keys({ ...old, ...next }) as (keyof ReviewThread)[]).filter((k) => !next || JSON.stringify(next[k]) !== JSON.stringify(old[k]));
+  const lags = (t: ReviewThread) => t.id === threadId && fields.every((k) => sameData(t[k], old[k]));
+  const release = holdChange<ReviewThread[]>(key, (list) => {
+    if (!list.some(lags)) return list;
+    return list.flatMap((t) => (!lags(t) ? [t] : next ? [{ ...t, ...Object.fromEntries(fields.map((k) => [k, next[k]])) }] : []));
   });
   persistQueryData(key);
+  return release;
 }
 
 /** Replaces one comment in the cached thread list. */

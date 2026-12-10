@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import { gql, repoRestPath, rest } from "@/api/client";
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
-import { queryClient } from "@/api/queryClient";
+import { holdChange, queryClient } from "@/api/queryClient";
 import type { ReactionGroup, ReviewComment, ReviewThread } from "@/api/types";
 import { patchSubject, setReaction } from "@/features/conversation/mutations";
 
@@ -97,13 +97,11 @@ export function usePendingReview(owner: string, repo: string, number: number, en
 
 const selectReview = (s: PendingState) => s.review;
 
-/** Pending state from the cache when under `staleTime` ms old, else fetched. */
-function pendingState(owner: string, repo: string, number: number, staleTime = 30_000): Promise<PendingState> {
-  return queryClient.fetchQuery({
-    queryKey: keys.pendingReview(owner, repo, number),
-    queryFn: () => fetchPendingState(owner, repo, number),
-    staleTime,
-  });
+/** Pending state from the cache when under `staleTime` ms old, else fetched, with held changes applied. */
+async function pendingState(owner: string, repo: string, number: number, staleTime = 30_000): Promise<PendingState> {
+  const queryKey = keys.pendingReview(owner, repo, number);
+  const fetched = await queryClient.fetchQuery({ queryKey, queryFn: () => fetchPendingState(owner, repo, number), staleTime });
+  return queryClient.getQueryData<PendingState>(queryKey) ?? fetched;
 }
 
 type ReviewKey = "reviewThreads" | "pendingReview" | "timeline" | "pull";
@@ -190,7 +188,8 @@ async function startPendingReview(owner: string, repo: string, number: number, p
   if (state.review) return state.review.id;
   const d = await gql<{ addPullRequestReview: { pullRequestReview: PendingReview } }>(ADD_REVIEW, { pullId, commitOID: commitId ?? null });
   const review = d.addPullRequestReview.pullRequestReview;
-  queryClient.setQueryData<PendingState>(keys.pendingReview(owner, repo, number), (s) => (s ? { ...s, review } : s));
+  // A read that lags behind the creation would offer to start another review.
+  holdChange<PendingState>(keys.pendingReview(owner, repo, number), (s) => (s.review ? s : { ...s, review }));
   void markReviewing(owner, repo, number, pullId, true);
   return review.id;
 }
@@ -252,7 +251,7 @@ export async function submitReview({ owner, repo, number, pullId, event, body, p
   if (pendingId) await gql(SUBMIT_PENDING, { id: pendingId, event, body });
   else await gql(ADD_SUBMITTED, { pullId, event, body });
   void markReviewing(owner, repo, number, pullId, false);
-  await settlePending(owner, repo, number, (c) => ({ ...c, state: "SUBMITTED" }));
+  await settlePending(owner, repo, number, pendingId, (c) => ({ ...c, state: "SUBMITTED" }));
 }
 
 const DELETE_REVIEW = gqlMutation("DiscardReview", "$id: ID!", "deletePullRequestReview(input: { pullRequestReviewId: $id }) { clientMutationId }");
@@ -261,29 +260,31 @@ const DELETE_REVIEW = gqlMutation("DiscardReview", "$id: ID!", "deletePullReques
 export async function discardPendingReview(owner: string, repo: string, number: number, pullId: string, reviewId: string): Promise<void> {
   await gql(DELETE_REVIEW, { id: reviewId });
   void markReviewing(owner, repo, number, pullId, false);
-  await settlePending(owner, repo, number, () => null);
+  await settlePending(owner, repo, number, reviewId, () => null);
 }
 
 /**
- * Applies a submit or discard to the cached pending comments, then refetches later:
- * GitHub's reads lag these mutations by a moment and would bring back stale pending threads.
+ * Applies a submit or discard of pending review `reviewId` to the cached pending state and comments,
+ * holding it while GitHub's reads lag behind (`holdChange`), then refetches. The refetch waits a
+ * moment so the timeline and PR it rereads are more likely to show the review.
  */
-async function settlePending(owner: string, repo: string, number: number, fn: (c: ReviewComment) => ReviewComment | null) {
-  // A fetch already in flight would overwrite these edits with pre-mutation data.
-  await Promise.all([
-    queryClient.cancelQueries({ queryKey: keys.pendingReview(owner, repo, number) }),
-    queryClient.cancelQueries({ queryKey: keys.reviewThreads(owner, repo, number) }),
-  ]);
-  queryClient.setQueryData<PendingState>(keys.pendingReview(owner, repo, number), (s) => (s ? { ...s, review: null } : s));
-  queryClient.setQueryData<ReviewThread[]>(keys.reviewThreads(owner, repo, number), (list) =>
-    list
-      ?.map((t) => {
-        if (!t.comments.nodes.some((c) => c.state === "PENDING")) return t;
-        const nodes = t.comments.nodes.flatMap((c) => (c.state === "PENDING" ? (fn(c) ?? []) : [c]));
-        return { ...t, comments: { totalCount: t.comments.totalCount - (t.comments.nodes.length - nodes.length), nodes } };
-      })
-      .filter((t) => t.comments.nodes.length > 0),
-  );
+async function settlePending(owner: string, repo: string, number: number, reviewId: string | null | undefined, fn: (c: ReviewComment) => ReviewComment | null) {
+  if (reviewId) {
+    const pendingKey = keys.pendingReview(owner, repo, number);
+    const threadsKey = keys.reviewThreads(owner, repo, number);
+    // A fetch already in flight would flash the pending review again.
+    await Promise.all([queryClient.cancelQueries({ queryKey: pendingKey }), queryClient.cancelQueries({ queryKey: threadsKey })]);
+    holdChange<PendingState>(pendingKey, (s) => (s.review?.id === reviewId ? { ...s, review: null } : s));
+    const settled = (c: ReviewComment) => c.state === "PENDING" && c.pullRequestReview?.id === reviewId;
+    holdChange<ReviewThread[]>(threadsKey, (list) => {
+      if (!list.some((t) => t.comments.nodes.some(settled))) return list;
+      return list.flatMap((t) => {
+        if (!t.comments.nodes.some(settled)) return [t];
+        const nodes = t.comments.nodes.flatMap((c) => (settled(c) ? (fn(c) ?? []) : [c]));
+        return nodes.length ? [{ ...t, comments: { totalCount: t.comments.totalCount - (t.comments.nodes.length - nodes.length), nodes } }] : [];
+      });
+    });
+  }
   setTimeout(() => invalidateReview(owner, repo, number), SETTLE_MS);
 }
 

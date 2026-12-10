@@ -19,7 +19,7 @@ import { gql, gqlAll, gqlPartial, isNotFound, mapLimit, repoRestPath, rest, rest
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { registerPathPrefetcher, speculate } from "@/api/prefetch";
-import { persistQueryData, probeThenLoad, queryClient } from "@/api/queryClient";
+import { holdPatch, persistQueryData, probeThenLoad, queryClient } from "@/api/queryClient";
 import { splitLines, trimFile, type DiffFile } from "./model";
 
 /** Where a diff comes from: refs for fetching file contents on demand. */
@@ -314,14 +314,16 @@ export function useSetViewed(owner: string, repo: string, number: number, pullId
     onMutate: async ({ paths, viewed }) => {
       await queryClient.cancelQueries({ queryKey: key });
       const prev = queryClient.getQueryData<ViewedMap>(key);
-      const next = { ...prev };
-      for (const p of paths) next[p] = viewed ? "VIEWED" : "UNVIEWED";
-      queryClient.setQueryData(key, next);
-      return { prev: Object.fromEntries(paths.map((p) => [p, prev?.[p] ?? "UNVIEWED"])) as ViewedMap };
+      const patch: ViewedMap = Object.fromEntries(paths.map((p) => [p, viewed ? "VIEWED" : "UNVIEWED"]));
+      if (!prev) queryClient.setQueryData(key, patch);
+      // Holds the change while GitHub's reads lag behind it.
+      const release = holdPatch<ViewedMap>(key, patch);
+      return { prev: Object.fromEntries(paths.map((p) => [p, prev?.[p] ?? "UNVIEWED"])) as ViewedMap, release };
     },
     onSuccess: () => persistQueryData(key),
     // Restores only this mutation's paths, then refetches since some paths may have been saved.
     onError: (_e, _v, ctx) => {
+      ctx?.release();
       if (ctx) queryClient.setQueryData<ViewedMap>(key, (m) => ({ ...m, ...ctx.prev }));
       queryClient.invalidateQueries({ queryKey: key });
     },

@@ -15,8 +15,10 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactionGroup, SubjectMeta } from "@/api/types";
+import { keys } from "@/api/keys";
+import type { ReactionGroup, ReviewThread, SubjectMeta } from "@/api/types";
 import { fakeGitHub, type FakeGitHub } from "@/test/fakeGitHub";
+import type { PendingState } from "./pending";
 
 vi.mock("idb-keyval", () => ({
   createStore: () => undefined,
@@ -31,7 +33,7 @@ vi.mock("idb-keyval", () => ({
 }));
 
 const { auth } = await import("@/auth/token");
-const { queryClient } = await import("@/api/queryClient");
+const { clearCache, queryClient } = await import("@/api/queryClient");
 const { subjectKey } = await import("@/features/conversation/mutations");
 const { discardPendingReview, ensurePendingReview, submitReview } = await import("./pending");
 
@@ -71,8 +73,8 @@ beforeEach(() => {
   queryClient.setQueryData(subjectKey("pull", OWNER, REPO, NUMBER), { id: PULL_ID, reactionGroups: groups() });
 });
 
-afterEach(() => {
-  queryClient.clear();
+afterEach(async () => {
+  await clearCache();
   vi.unstubAllGlobals();
 });
 
@@ -112,5 +114,48 @@ describe("👀 on the PR description", () => {
     expect(await ensurePendingReview(OWNER, REPO, NUMBER, PULL_ID)).toBe("PRR_1");
     await vi.waitFor(() => expect(warn).toHaveBeenCalled());
     warn.mockRestore();
+  });
+});
+
+describe("pending review after a lagging read", () => {
+  const pendingKey = keys.pendingReview(OWNER, REPO, NUMBER);
+  const threadsKey = keys.reviewThreads(OWNER, REPO, NUMBER);
+  const review = { id: "PRR_1", body: "", comments: { totalCount: 1 } };
+  const comment = (id: string, state: "PENDING" | "SUBMITTED") => ({ id, state, pullRequestReview: { id: state === "PENDING" ? "PRR_1" : "PRR_0", state } });
+  const thread = {
+    id: "PRRT_kwDOAbc123",
+    isResolved: false,
+    comments: { totalCount: 2, nodes: [comment("PRRC_1", "SUBMITTED"), comment("PRRC_2", "PENDING")] },
+  } as unknown as ReviewThread;
+  const answerPending = (r: typeof review | null) =>
+    gh.gql("PendingReview", () => ({ repository: { pullRequest: { id: PULL_ID, headRefOid: HEAD, viewerDidAuthor: false, reviews: { nodes: r ? [{ ...r, viewerDidAuthor: true }] : [] } } } }));
+  const reread = () =>
+    Promise.all([
+      queryClient.fetchQuery({ queryKey: pendingKey, queryFn: async () => ({ pullId: PULL_ID, headRefOid: HEAD, viewerDidAuthor: false, review }), staleTime: 0 }),
+      queryClient.fetchQuery({ queryKey: threadsKey, queryFn: async () => [thread], staleTime: 0 }),
+    ]);
+
+  it("doesn't bring back a discarded review or its comments", async () => {
+    await reread();
+    await discardPendingReview(OWNER, REPO, NUMBER, PULL_ID, "PRR_1");
+    await reread();
+    expect(queryClient.getQueryData<PendingState>(pendingKey)!.review).toBeNull();
+    expect(queryClient.getQueryData<ReviewThread[]>(threadsKey)![0].comments.nodes.map((c) => c.id)).toEqual(["PRRC_1"]);
+  });
+
+  it("shows a submitted review's comments as submitted", async () => {
+    await reread();
+    await submitReview({ owner: OWNER, repo: REPO, number: NUMBER, pullId: PULL_ID, event: "COMMENT", body: "", pendingId: "PRR_1" });
+    await reread();
+    expect(queryClient.getQueryData<PendingState>(pendingKey)!.review).toBeNull();
+    expect(queryClient.getQueryData<ReviewThread[]>(threadsKey)![0].comments.nodes.map((c) => c.state)).toEqual(["SUBMITTED", "SUBMITTED"]);
+  });
+
+  it("doesn't start a second review", async () => {
+    answerPending(null);
+    await ensurePendingReview(OWNER, REPO, NUMBER, PULL_ID);
+    await queryClient.refetchQueries({ queryKey: pendingKey });
+    expect(await ensurePendingReview(OWNER, REPO, NUMBER, PULL_ID)).toBe("PRR_1");
+    expect(gh.calls("AddPendingReview")).toHaveLength(1);
   });
 });
