@@ -12,6 +12,8 @@ pnpm build
 
 Push a tag like `v0.2.0` to publish a GitHub Release. `.github/workflows/release.yml` builds with the base path `/__GITGUD_BASE__/`, which `deploy/apache/deploy.sh` replaces with the site's path when it installs.
 
+Servers copy `deploy/apache/gitgud.conf` by hand, and `deploy.sh` doesn't update it. Before tagging, check `git diff <previous tag> -- deploy/apache/gitgud.conf`. If it changed, say so at the top of the release notes and tell whoever runs each deployment, or their site will run the new release under the old headers.
+
 ## Flow tests
 
 `src/test/*.test.tsx` render the whole app in happy-dom against a fake GitHub (`src/test/fakeGitHub.ts`) and a fake repository whose queries share one state (`src/test/world.ts`), so a change made through one query shows in the others. Requests no handler answers stay pending. Use them for behavior that spans the cache and several pages; keep them few and fast.

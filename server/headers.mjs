@@ -14,7 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-// Security headers for every response. deploy/apache/gitgud.conf sets the same ones.
+// Security headers for every response. deploy/apache/gitgud.conf sets the same ones, and servers copy it by
+// hand, so a release that changes them must tell deployments to update it (see docs/DEVELOPMENT.md).
 const IMG_HOSTS = "https://*.githubusercontent.com https://github.com https://*.github.com https://*.githubassets.com";
 const CSP = [
   "default-src 'self'",
