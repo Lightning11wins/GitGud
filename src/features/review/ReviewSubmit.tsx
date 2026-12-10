@@ -103,7 +103,7 @@ function ReviewForm({ owner, repo, number, pullId, pendingId, pendingBody, count
     setDiscarding(true);
     setError(null);
     try {
-      await discardPendingReview(owner, repo, number, pendingId);
+      await discardPendingReview(owner, repo, number, pullId, pendingId);
       onDone();
     } catch (e) {
       setError(e);
