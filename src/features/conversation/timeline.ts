@@ -17,10 +17,12 @@
 import { hashKey, useQuery, type QueryKey } from "@tanstack/react-query";
 import { GitHubError, gql, gqlPartial, mapLimit, type PageInfo } from "@/api/client";
 import { keys } from "@/api/keys";
-import { FRESH_MS, persistedData, persistQueryData, queryClient, waitForIdle } from "@/api/queryClient";
+import { sameData, type Release } from "@/api/heldChanges";
+import { FRESH_MS, holdChange, persistedData, persistQueryData, queryClient, waitForIdle } from "@/api/queryClient";
 import { onEraseLocalData } from "@/auth/token";
 import type { SubjectKind } from "@/api/prefetch";
 import type { ReactionGroup } from "@/api/types";
+import type { ReactionCache } from "./mutations";
 import * as q from "./queries";
 import { countsTrusted, createMerger, FULL_RELOAD_MS, mergeReactions, reactableIds, recheckDue, reloadDue, resumed, type TimelineCounts } from "./timelineMerge";
 import type { TimelineData, TimelineItem } from "./types";
@@ -306,17 +308,72 @@ export function prefetchTimeline(kind: SubjectKind, owner: string, repo: string,
   });
 }
 
-/** Applies `fn` to the cached timeline, if any, cancelling an in-flight load that would overwrite it. */
+/** Cancels in-flight loads of the timeline at `key`, whose pages would overwrite a local edit. */
+function cancelLoads(key: QueryKey) {
+  editGen.set(hashKey(key), (editGen.get(hashKey(key)) ?? 0) + 1);
+  void queryClient.cancelQueries({ queryKey: key, exact: true });
+}
+
+/** Applies `fn` to the cached timeline once, if any, cancelling an in-flight load that would overwrite it. */
 export function updateTimeline(owner: string, repo: string, number: number, fn: (items: TimelineItem[]) => TimelineItem[]) {
   const key = keys.timeline(owner, repo, number);
   if (!queryClient.getQueryData(key)) return;
-  editGen.set(hashKey(key), (editGen.get(hashKey(key)) ?? 0) + 1);
-  void queryClient.cancelQueries({ queryKey: key, exact: true });
+  cancelLoads(key);
   queryClient.setQueryData<TimelineData>(key, (old) => old && { ...old, items: fn(old.items) });
   // The probe skips reloads while the stamp is unchanged, so the stored copy must include local edits.
   persistQueryData(key);
 }
 
-export function patchTimelineItem<T extends TimelineItem>(owner: string, repo: string, number: number, id: string, patch: (item: T) => T) {
-  updateTimeline(owner, repo, number, (items) => items.map((it) => (it.id === id ? patch(it as T) : it)));
+/**
+ * Applies `fn` to the timeline's items now and to every load while GitHub's reads lag behind a change
+ * made from this tab (`holdChange`). `fn` returns `items` itself when they already show the change.
+ */
+function holdTimeline(owner: string, repo: string, number: number, fn: (items: TimelineItem[]) => TimelineItem[]): Release {
+  const key = keys.timeline(owner, repo, number);
+  cancelLoads(key);
+  return holdChange<TimelineData>(key, (data) => {
+    const items = fn(data.items);
+    return items === data.items ? data : { ...data, items };
+  });
+}
+
+/** Holds a posted item in the timeline, appending it to loads that lack it. */
+export function holdAddedItem(owner: string, repo: string, number: number, item: TimelineItem): Release {
+  return holdTimeline(owner, repo, number, (items) => (items.some((it) => it.id === item.id) ? items : [...items, item]));
+}
+
+/** Holds the deletion of item `id`, removing it from loads that still have it. */
+export function holdDeletedItem(owner: string, repo: string, number: number, id: string): Release {
+  return holdTimeline(owner, repo, number, (items) => (items.some((it) => it.id === id) ? items.filter((it) => it.id !== id) : items));
+}
+
+/**
+ * Holds new values for fields of item `id`. Loads whose fields still equal the values cached now get
+ * `patch`. Does nothing when the item isn't cached.
+ */
+export function holdItemPatch<T extends TimelineItem>(owner: string, repo: string, number: number, id: string, patch: Partial<T>): Release {
+  const cached = queryClient.getQueryData<TimelineData>(keys.timeline(owner, repo, number))?.items.find((it) => it.id === id) as T | undefined;
+  if (!cached) return () => {};
+  const fields = Object.keys(patch) as (keyof T)[];
+  const before = fields.map((k) => cached[k]);
+  return holdTimeline(owner, repo, number, (items) => {
+    const i = items.findIndex((it) => it.id === id);
+    if (i < 0 || !fields.every((k, j) => sameData((items[i] as T)[k], before[j]))) return items;
+    return items.with(i, { ...items[i], ...patch });
+  });
+}
+
+/** The reaction groups of timeline item `id`. */
+export function itemReactions(owner: string, repo: string, number: number, id: string): ReactionCache {
+  const apply = (fn: (groups: ReactionGroup[]) => ReactionGroup[]) => (items: TimelineItem[]) => {
+    const i = items.findIndex((it) => it.id === id);
+    const item = items[i];
+    if (!item || !("reactionGroups" in item)) return items;
+    const groups = fn(item.reactionGroups);
+    return groups === item.reactionGroups ? items : items.with(i, { ...item, reactionGroups: groups });
+  };
+  return {
+    hold: (fn) => holdTimeline(owner, repo, number, apply(fn)),
+    update: (fn) => updateTimeline(owner, repo, number, apply(fn)),
+  };
 }

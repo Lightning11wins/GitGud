@@ -28,7 +28,7 @@ import { Popover } from "@/components/Popover";
 import { Composer, type ComposerActionContext, type ComposerHandle } from "@/features/composer/Composer";
 import { useStore } from "@/lib/store";
 import { addComment, closeIssue, closePull, invalidateSubject, patchSubject, reopenIssue, reopenPull, type CloseReason } from "./mutations";
-import { updateTimeline } from "./timeline";
+import { holdAddedItem, updateTimeline } from "./timeline";
 import type { IssueCommentItem } from "./types";
 
 interface CommentFormProps {
@@ -85,14 +85,18 @@ export function CommentForm({ kind, owner, repo, number, subject, handle, locked
       viewerCanReact: false,
       reactionGroups: [],
     };
-    updateTimeline(owner, repo, number, (items) => [...items, temp]);
+    const releaseTemp = holdAddedItem(owner, repo, number, temp);
+    let real: IssueCommentItem;
     try {
-      const real = await addComment(subject.id, body);
-      updateTimeline(owner, repo, number, (items) => items.map((it) => (it.id === temp.id ? real : it)));
+      real = await addComment(subject.id, body);
     } catch (e) {
+      releaseTemp();
       updateTimeline(owner, repo, number, (items) => items.filter((it) => it.id !== temp.id));
       throw e;
     }
+    releaseTemp();
+    updateTimeline(owner, repo, number, (items) => items.map((it) => (it.id === temp.id ? real : it)));
+    holdAddedItem(owner, repo, number, real);
   };
 
   const submit = async (body: string) => {

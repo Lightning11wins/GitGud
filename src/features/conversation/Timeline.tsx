@@ -29,15 +29,16 @@ import {
   invalidateSubject,
   patchSubject,
   setMinimized,
+  subjectReactions,
   toggleReaction,
   updateComment,
   updateReviewBody,
   updateSubjectBody,
 } from "./mutations";
-import { patchTimelineItem, updateTimeline, useTimeline } from "./timeline";
+import { holdDeletedItem, holdItemPatch, itemReactions, useTimeline } from "./timeline";
 import { buildRows, discussionReview, groupThreads, rowHasAnchor, type Row } from "./rows";
 import { TimelineRow, type TimelineActions } from "./TimelineRow";
-import type { CommentLike, IssueCommentItem, TimelineItem } from "./types";
+import type { CommentLike, IssueCommentItem } from "./types";
 import "./conversation.css";
 
 export interface TimelineProps {
@@ -69,7 +70,7 @@ export function Timeline({ owner, repo, number, kind, subject, beforeComposer, c
   const subjectAuthor = subject.author?.login;
 
   const actions = useMemo<TimelineActions>(() => {
-    const patch = <T extends TimelineItem>(id: string, fn: (it: T) => T) => patchTimelineItem<T>(owner, repo, number, id, fn);
+    const patch = (id: string, fields: Partial<IssueCommentItem>) => holdItemPatch<IssueCommentItem>(owner, repo, number, id, fields);
     return {
       kind,
       owner,
@@ -79,24 +80,22 @@ export function Timeline({ owner, repo, number, kind, subject, beforeComposer, c
       githubUrl,
       quote: (text) => composer.current?.append(text),
       saveComment: async (id, body) => {
-        const r = await updateComment(id, body);
-        patch<IssueCommentItem>(id, (c) => ({ ...c, ...r }));
+        patch(id, await updateComment(id, body));
       },
       deleteComment: async (id) => {
         await deleteComment(id);
-        updateTimeline(owner, repo, number, (items) => items.filter((it) => it.id !== id));
+        holdDeletedItem(owner, repo, number, id);
         invalidateSubject(kind, owner, repo, number);
       },
       minimize: async (id, minimize, reason) => {
         await setMinimized(id, minimize, reason);
-        patch<IssueCommentItem>(id, (c) => ({ ...c, isMinimized: minimize, minimizedReason: minimize ? (reason ?? "OUTDATED").toLowerCase() : null }));
+        patch(id, { isMinimized: minimize, minimizedReason: minimize ? (reason ?? "OUTDATED").toLowerCase() : null });
       },
       react: (id, content, add) => {
-        toggleReaction(id, content, add, (fn) => patch<IssueCommentItem>(id, (c) => ({ ...c, reactionGroups: fn(c.reactionGroups) })));
+        toggleReaction(id, content, add, itemReactions(owner, repo, number, id));
       },
       saveReview: async (id, body) => {
-        const r = await updateReviewBody(id, body);
-        patch<IssueCommentItem>(id, (c) => ({ ...c, ...r }));
+        patch(id, await updateReviewBody(id, body));
       },
     };
   }, [kind, owner, repo, number, subjectAuthor, githubUrl]);
@@ -170,7 +169,7 @@ const SubjectBody = memo(function SubjectBody({ subject, kind, owner, repo, numb
   );
   const onReact = useCallback(
     (content: ReactionContent, add: boolean) => {
-      toggleReaction(subject.id, content, add, (fn) => patchSubject(kind, owner, repo, number, (s) => ({ reactionGroups: fn(s.reactionGroups) })));
+      toggleReaction(subject.id, content, add, subjectReactions(kind, owner, repo, number));
     },
     [kind, subject.id, owner, repo, number],
   );

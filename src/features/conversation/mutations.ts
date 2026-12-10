@@ -18,7 +18,7 @@ import { gql } from "@/api/client";
 import { gqlMutation } from "@/api/operation";
 import { keys } from "@/api/keys";
 import type { Release } from "@/api/heldChanges";
-import { holdPatch, persistQueryData, queryClient } from "@/api/queryClient";
+import { holdChange, holdPatch, persistQueryData, queryClient } from "@/api/queryClient";
 import type { SubjectKind } from "@/api/prefetch";
 import { REACTION_FIELDS, type ReactionContent, type ReactionGroup, type SubjectMeta } from "@/api/types";
 import { ISSUE_COMMENT_FIELDS } from "./queries";
@@ -87,25 +87,29 @@ export async function setReaction(subjectId: string, content: ReactionContent, a
 /** Per-subject toggle queue so quick clicks reach GitHub in order. */
 const reactionQueues = new Map<string, { chain: Promise<void>; pending: number }>();
 
+/** The cached reaction groups of one reactable, like a comment or a subject's description. */
+export interface ReactionCache {
+  /** Applies `fn` to the groups now and to every read while GitHub's reads lag behind a change. */
+  hold(fn: (groups: ReactionGroup[]) => ReactionGroup[]): Release;
+  /** Applies `fn` to the cached groups once. */
+  update(fn: (groups: ReactionGroup[]) => ReactionGroup[]): void;
+}
+
 /**
- * Applies an optimistic reaction toggle at once, runs the mutations for `subjectId` in order, and
- * writes GitHub's returned groups once the last queued toggle settles.
+ * Applies an optimistic reaction toggle at once and holds it while reads lag, runs the mutations for
+ * `subjectId` in order, and writes GitHub's returned groups once the last queued toggle settles.
  */
-export function toggleReaction(
-  subjectId: string,
-  content: ReactionContent,
-  add: boolean,
-  patch: (fn: (groups: ReactionGroup[]) => ReactionGroup[]) => void,
-) {
-  patch((g) => applyReaction(g, content, add));
+export function toggleReaction(subjectId: string, content: ReactionContent, add: boolean, cache: ReactionCache) {
+  const release = cache.hold((g) => applyReaction(g, content, add));
   const q = reactionQueues.get(subjectId) ?? { chain: Promise.resolve(), pending: 0 };
   q.pending++;
   q.chain = q.chain.then(async () => {
     try {
       const server = await setReaction(subjectId, content, add);
-      if (q.pending === 1) patch(() => server);
+      if (q.pending === 1) cache.update(() => server);
     } catch {
-      patch((g) => applyReaction(g, content, !add));
+      release();
+      cache.update((g) => applyReaction(g, content, !add));
     } finally {
       q.pending--;
       if (q.pending === 0 && reactionQueues.get(subjectId) === q) reactionQueues.delete(subjectId);
@@ -114,8 +118,9 @@ export function toggleReaction(
   reactionQueues.set(subjectId, q);
 }
 
-/** Reaction groups after the viewer adds or removes `content`. */
+/** Reaction groups after the viewer adds or removes `content`: `groups` itself when they already show it. */
 export function applyReaction(groups: ReactionGroup[], content: ReactionContent, add: boolean): ReactionGroup[] {
+  if ((groups.find((g) => g.content === content)?.viewerHasReacted ?? false) === add) return groups;
   const found = groups.some((g) => g.content === content);
   const list = found ? groups : [...groups, { content, viewerHasReacted: false, reactors: { totalCount: 0, nodes: [] } }];
   return list.map((g) =>
@@ -180,6 +185,22 @@ export function patchSubject(kind: SubjectKind, owner: string, repo: string, num
   const release = holdPatch<SubjectMeta>(key, patch(old));
   persistQueryData(key);
   return release;
+}
+
+/** The reaction groups of an issue or PR's description. */
+export function subjectReactions(kind: SubjectKind, owner: string, repo: string, number: number): ReactionCache {
+  const key = subjectKey(kind, owner, repo, number);
+  const apply = (fn: (groups: ReactionGroup[]) => ReactionGroup[]) => (s: SubjectMeta) => {
+    const groups = fn(s.reactionGroups);
+    return groups === s.reactionGroups ? s : { ...s, reactionGroups: groups };
+  };
+  return {
+    hold: (fn) => holdChange<SubjectMeta>(key, apply(fn)),
+    update: (fn) => {
+      queryClient.setQueryData<SubjectMeta>(key, (s) => s && apply(fn)(s));
+      persistQueryData(key);
+    },
+  };
 }
 
 /** Refetches the subject metadata and its timeline after a change. */
