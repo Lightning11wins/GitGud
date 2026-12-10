@@ -126,7 +126,7 @@ export function Reviewers({ pull, owner, repo }: Props) {
     const added = selected.filter((id) => !before.has(id)).map((id) => byId.get(id)).filter((c): c is Candidate => !!c);
     const removed = requested.filter((r) => !after.has(r.id));
     setError(null);
-    patchPull(owner, repo, pull.number, {
+    const release = patchPull(owner, repo, pull.number, {
       reviewRequests: {
         nodes: [
           ...pull.reviewRequests.nodes.filter((n) => n.requestedReviewer && after.has(n.requestedReviewer.id)),
@@ -144,6 +144,7 @@ export function Reviewers({ pull, owner, repo }: Props) {
         await removeReviewRequests(owner, repo, pull.number, logins, slugs);
       }
     } catch (e) {
+      release();
       setError(e);
     }
     refreshPull(owner, repo, pull.number);

@@ -15,11 +15,17 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import "fake-indexeddb/auto";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { keys } from "@/api/keys";
+import { clearCache, queryClient } from "@/api/queryClient";
 import type { CheckContext, PullMeta } from "./api";
 import { MergeBox } from "./MergeBox";
+
+vi.mock("@/api/client", async (actual) => ({ ...(await actual<object>()), rest: async () => ({ message: "Updating pull request branch." }) }));
 
 const pull = (over: Partial<PullMeta> = {}) =>
   ({
@@ -54,9 +60,10 @@ const box = (p: PullMeta, refetch = () => {}) => (
   </MemoryRouter>
 );
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   vi.useRealTimers();
+  await clearCache();
 });
 
 describe("MergeBox", () => {
@@ -91,5 +98,25 @@ describe("MergeBox", () => {
     expect(refetch).toHaveBeenCalledTimes(5);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(refetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("shows a branch update as in progress until GitHub moves the head", async () => {
+    const key = keys.pull("acme", "app", 7);
+    // GitHub updates the branch in the background, so reads still show it behind at first.
+    let read = pull({ mergeStateStatus: "BEHIND" });
+    const Live = () => box(useQuery({ queryKey: key, queryFn: async () => read, initialData: read }).data);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Live />
+      </QueryClientProvider>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Update branch" })));
+    expect(await screen.findByText("Checking for the ability to merge automatically...")).toBeTruthy();
+    expect(screen.queryByText("This branch is out-of-date with the base branch")).toBeNull();
+
+    read = pull({ headRefOid: "9c3e1b7a5d2f4e6c8a0b1d3f5e7a9c2b4d6f8e1a", mergeStateStatus: "CLEAN" });
+    await act(() => queryClient.invalidateQueries({ queryKey: key }));
+    expect(await screen.findByText("No conflicts with base branch")).toBeTruthy();
+    expect(screen.queryByText("Checking for the ability to merge automatically...")).toBeNull();
   });
 });

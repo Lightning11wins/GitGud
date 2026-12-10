@@ -31,7 +31,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { repoRestPath, rest } from "@/api/client";
 import { keys } from "@/api/keys";
-import { queryClient } from "@/api/queryClient";
+import { holdChange, queryClient } from "@/api/queryClient";
 import { canWrite } from "@/api/types";
 import { auth } from "@/auth/token";
 import { Avatar } from "@/components/Avatar";
@@ -387,7 +387,14 @@ function MergeabilitySection({ pull, owner, repo, recheck }: { pull: PullMeta; o
               className="btn sm"
               disabled={busy !== null}
               onClick={() =>
-                run("update", () => rest(`${repoRestPath(owner, repo)}/pulls/${pull.number}/update-branch`, { method: "PUT", body: { expected_head_sha: pull.headRefOid } }))
+                run("update", async () => {
+                  const head = pull.headRefOid;
+                  await rest(`${repoRestPath(owner, repo)}/pulls/${pull.number}/update-branch`, { method: "PUT", body: { expected_head_sha: head } });
+                  // GitHub updates the branch in the background: show mergeability as being checked until the head moves.
+                  holdChange<PullMeta>(keys.pull(owner, repo, pull.number), (p) =>
+                    p.headRefOid === head && p.mergeStateStatus === "BEHIND" ? { ...p, mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" } : p,
+                  );
+                })
               }
             >
               {busy === "update" ? "Updating..." : "Update branch"}

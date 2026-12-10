@@ -185,6 +185,13 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
     touch(issue);
     return { updateIssue: { issue: { id } } };
   });
+  gh.gql("ChangeLabels", ({ id, add = [], remove = [] }) => {
+    const issue = issues.find((i) => i.id === id)!;
+    const kept = issue.labels.filter((l) => !remove.includes(l.id) && !add.includes(l.id));
+    issue.labels = [...kept, ...add.map((l: string) => labels.find((x) => x.id === l)!)];
+    touch(issue);
+    return { add: { clientMutationId: null }, remove: { clientMutationId: null } };
+  });
   gh.gql("UpdateIssueTitle", ({ id, title }) => {
     const issue = issues.find((i) => i.id === id)!;
     issue.title = title;

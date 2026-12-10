@@ -274,6 +274,36 @@ export async function updateSubject(kind: SubjectKind, id: string, input: Subjec
   }
 }
 
+const MEMBER_MUTATIONS = {
+  labels: {
+    name: "ChangeLabels",
+    add: "addLabelsToLabelable(input: { labelableId: $id, labelIds: $add }) { clientMutationId }",
+    remove: "removeLabelsFromLabelable(input: { labelableId: $id, labelIds: $remove }) { clientMutationId }",
+  },
+  assignees: {
+    name: "ChangeAssignees",
+    add: "addAssigneesToAssignable(input: { assignableId: $id, assigneeIds: $add }) { clientMutationId }",
+    remove: "removeAssigneesFromAssignable(input: { assignableId: $id, assigneeIds: $remove }) { clientMutationId }",
+  },
+};
+
+/** Adds and removes an issue or PR's labels or assignees, leaving the others as they are on GitHub. */
+export async function changeMembers(field: keyof typeof MEMBER_MUTATIONS, id: string, add: string[], remove: string[]) {
+  const m = MEMBER_MUTATIONS[field];
+  const vars = ["$id: ID!"];
+  const selections = [];
+  if (add.length) {
+    vars.push("$add: [ID!]!");
+    selections.push(`add: ${m.add}`);
+  }
+  if (remove.length) {
+    vars.push("$remove: [ID!]!");
+    selections.push(`remove: ${m.remove}`);
+  }
+  if (!selections.length) return;
+  await gql(gqlMutation(m.name, vars.join(", "), selections.join("\n")), { id, ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) });
+}
+
 export async function setLocked(id: string, lock: boolean, reason?: string) {
   if (lock)
     await gql(gqlMutation("LockLockable", "$id: ID!, $reason: LockReason", "lockLockable(input: { lockableId: $id, lockReason: $reason }) { clientMutationId }"), {

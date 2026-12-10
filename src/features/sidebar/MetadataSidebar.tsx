@@ -32,6 +32,7 @@ import type { PullMeta } from "@/features/pull/api";
 import { useStore } from "@/lib/store";
 import {
   addSubIssue,
+  changeMembers,
   findIssue,
   removeSubIssue,
   setIssueFieldValue,
@@ -50,7 +51,6 @@ import {
   type IssueFieldValue,
   type IssueRef,
   type PullRef,
-  type SubjectUpdate,
 } from "./data";
 import "./sidebar.css";
 import { copyText } from "@/lib/clipboard";
@@ -80,19 +80,28 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
   const milestones = useMilestones(owner, repo, menu?.which === "milestone");
   const issueTypes = useIssueTypes(owner, repo, kind === "issue");
 
-  const apply = (input: SubjectUpdate, optimistic: Partial<SubjectMeta>) => {
+  const apply = (change: () => Promise<unknown>, optimistic: Partial<SubjectMeta>) => {
     setError(null);
-    patchSubject(kind, owner, repo, subject.number, () => optimistic);
-    updateSubject(kind, subject.id, input)
-      .catch(setError)
+    const release = patchSubject(kind, owner, repo, subject.number, () => optimistic);
+    change()
+      .catch((e) => {
+        release();
+        setError(e);
+      })
       .finally(() => invalidateSubject(kind, owner, repo, subject.number));
+  };
+  /** Changes the labels or assignees from `current` to `chosen`, sending only what differs. */
+  const changeSet = <T extends { id: string }>(field: "labels" | "assignees", current: T[], chosen: T[]) => {
+    const add = chosen.filter((x) => !current.some((c) => c.id === x.id)).map((x) => x.id);
+    const remove = current.filter((c) => !chosen.some((x) => x.id === c.id)).map((c) => c.id);
+    apply(() => changeMembers(field, subject.id, add, remove), { [field]: { nodes: chosen } });
   };
 
   const assignSelf = async () => {
     if (!viewer) return;
     try {
       const { viewer: v } = await gql<{ viewer: { id: string } }>(gqlQuery("ViewerId", "", "viewer { id }"));
-      apply({ assigneeIds: [v.id] }, { assignees: { nodes: [{ id: v.id, login: viewer.login, avatarUrl: viewer.avatarUrl, url: viewer.url }] } });
+      changeSet("assignees", subject.assignees.nodes, [...subject.assignees.nodes, { id: v.id, login: viewer.login, avatarUrl: viewer.avatarUrl, url: viewer.url }]);
     } catch (e) {
       setError(e);
     }
@@ -273,7 +282,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           multiple
           onApply={(ids) => {
             const users = mergeSelected(assignable.data ?? [], assignees, (u) => u.login).filter((u) => ids.includes(u.id));
-            apply({ assigneeIds: ids }, { assignees: { nodes: users } });
+            changeSet("assignees", assignees, users);
           }}
           onClose={() => setMenu(null)}
         />
@@ -299,7 +308,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           multiple
           onApply={(ids) => {
             const chosen = (labels.data ?? []).filter((l) => ids.includes(l.id));
-            apply({ labelIds: ids }, { labels: { nodes: chosen } });
+            changeSet("labels", subject.labels.nodes, chosen);
           }}
           onClose={() => setMenu(null)}
         />
@@ -321,7 +330,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           initial={subject.milestone ? [subject.milestone.id] : []}
           onApply={([id]) => {
             const m = milestones.data?.find((x) => x.id === id) ?? null;
-            apply({ milestoneId: id ?? null }, { milestone: m });
+            apply(() => updateSubject(kind, subject.id, { milestoneId: id ?? null }), { milestone: m });
           }}
           onClose={() => setMenu(null)}
         />
@@ -343,7 +352,7 @@ export function MetadataSidebar({ subject, owner, repo, children }: MetadataSide
           initial={subject.issueType ? [subject.issueType.id] : []}
           onApply={([id]) => {
             const t = issueTypes.data?.find((x) => x.id === id) ?? null;
-            apply({ issueTypeId: id ?? null }, { issueType: t });
+            apply(() => updateSubject(kind, subject.id, { issueTypeId: id ?? null }), { issueType: t });
           }}
           onClose={() => setMenu(null)}
         />
@@ -443,12 +452,15 @@ function IssueFields({ subject, owner, repo, onError }: { subject: SubjectMeta &
   const set = (field: IssueField, input: IssueFieldInput) => {
     onError(null);
     const next = optimisticValue(field, input);
-    patchSubject("issue", owner, repo, subject.number, (s) => {
+    const release = patchSubject("issue", owner, repo, subject.number, (s) => {
       const rest = (s as SubjectMeta & IssueExtras).issueFieldValues.nodes.filter((v) => v.field?.id !== field.id);
       return { issueFieldValues: { nodes: next ? [...rest, next] : rest } } as Partial<SubjectMeta>;
     });
     setIssueFieldValue(subject.id, input)
-      .catch(onError)
+      .catch((e) => {
+        release();
+        onError(e);
+      })
       .finally(() => invalidateSubject("issue", owner, repo, subject.number));
   };
 
@@ -571,11 +583,16 @@ function SubIssues({ subject, owner, repo, editable, onError }: { subject: Subje
 
   const remove = (sub: IssueRef) => {
     onError(null);
-    patchSubject("issue", owner, repo, subject.number, (s) => {
+    const release = patchSubject("issue", owner, repo, subject.number, (s) => {
       const x = s as SubjectMeta & IssueExtras;
       return { subIssues: { totalCount: x.subIssues.totalCount - 1, nodes: x.subIssues.nodes.filter((n) => n.id !== sub.id) } } as Partial<SubjectMeta>;
     });
-    removeSubIssue(subject.id, sub.id).catch(onError).finally(refresh);
+    removeSubIssue(subject.id, sub.id)
+      .catch((e) => {
+        release();
+        onError(e);
+      })
+      .finally(refresh);
   };
 
   return (

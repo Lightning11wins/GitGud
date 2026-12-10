@@ -42,7 +42,7 @@ describe("edits open while GitHub changes the same field", () => {
     await refetchIssue();
     await waitFor(() => expect(sidebarLabels()).toEqual(["bug", "docs"]));
     await act(async () => fireEvent.keyDown(document, { key: "Escape" }));
-    expect(github().calls("UpdateIssueMeta")).toEqual([]);
+    expect(github().calls("ChangeLabels")).toEqual([]);
     expect(sidebarLabels()).toEqual(["bug", "docs"]);
   });
 
@@ -62,6 +62,37 @@ describe("edits open while GitHub changes the same field", () => {
     expect(screen.getByRole("option", { name: /docs/ }).getAttribute("aria-selected")).toBe("true");
     await act(async () => fireEvent.keyDown(document, { key: "Escape" }));
     await waitFor(() => expect(issue.labels.map((l) => l.name).sort()).toEqual(["bug", "docs", "ui"]));
+  });
+
+  it("keeps labels GitHub added that the page doesn't show yet when the user changes others", async () => {
+    const repo = fakeRepo(github());
+    const bug = repo.addLabel("bug");
+    const docs = repo.addLabel("docs");
+    repo.addLabel("ui");
+    const issue = repo.addIssue({ labels: [bug] });
+    openApp("/acme/app/issues/1");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit labels" }));
+    fireEvent.click(await screen.findByRole("option", { name: /ui/ }));
+    issue.labels = [bug, docs];
+    repo.touch(issue);
+    await act(async () => fireEvent.keyDown(document, { key: "Escape" }));
+    await waitFor(() => expect(issue.labels.map((l) => l.name).sort()).toEqual(["bug", "docs", "ui"]));
+  });
+
+  it("shows the labels GitHub has when it refuses a label change", async () => {
+    const repo = fakeRepo(github());
+    const bug = repo.addLabel("bug");
+    repo.addLabel("ui");
+    repo.addIssue({ labels: [bug] });
+    github().gql("ChangeLabels", () => {
+      throw new Error("Resource not accessible by integration");
+    });
+    openApp("/acme/app/issues/1");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit labels" }));
+    fireEvent.click(await screen.findByRole("option", { name: /ui/ }));
+    await act(async () => fireEvent.keyDown(document, { key: "Escape" }));
+    expect(await screen.findByText(/Resource not accessible/)).toBeTruthy();
+    await waitFor(() => expect(sidebarLabels()).toEqual(["bug"]));
   });
 
   it("keeps a title GitHub changed while the title editor was open, saved unchanged", async () => {

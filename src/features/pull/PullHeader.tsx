@@ -175,14 +175,14 @@ function TitleEditor({ pull, owner, repo, onDone }: { pull: PullMeta; owner: str
     if (title === start) return onDone();
     setSaving(true);
     setError(null);
-    const previous = pull.title;
+    const release = patchPull(owner, repo, pull.number, { title });
     try {
-      patchPull(owner, repo, pull.number, { title });
       await updateTitle(pull.id, title);
       onDone();
       refreshPull(owner, repo, pull.number);
     } catch (e) {
-      patchPull(owner, repo, pull.number, { title: previous });
+      release();
+      refreshPull(owner, repo, pull.number);
       setError(e);
       setSaving(false);
     }
