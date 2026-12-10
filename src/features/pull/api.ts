@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { useQuery } from "@tanstack/react-query";
-import { GitHubError, gql, gqlAll, gqlPartial, repoRestPath, rest } from "@/api/client";
+import { GitHubError, gql, gqlAll, gqlPartial, isNotFound, repoRestPath, rest } from "@/api/client";
 import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { registerPathPrefetcher, registerPrefetcher, speculate } from "@/api/prefetch";
@@ -485,8 +485,13 @@ export async function fetchMergeMessages(owner: string, repo: string, number: nu
   return { MERGE: { headline: p.mh, body: p.mb }, SQUASH: { headline: p.sh, body: p.sb } };
 }
 
-export function deleteBranch(refId: string) {
-  return gql(gqlMutation("DeleteRef", "$id: ID!", "deleteRef(input: { refId: $id }) { clientMutationId }"), { id: refId });
+/** Deletes a branch. A branch that's already gone, e.g. deleted from another tab, counts as deleted. */
+export async function deleteBranch(refId: string) {
+  try {
+    await gql(gqlMutation("DeleteRef", "$id: ID!", "deleteRef(input: { refId: $id }) { clientMutationId }"), { id: refId });
+  } catch (e) {
+    if (!isNotFound(e)) throw e;
+  }
 }
 
 export function restoreBranch(owner: string, repo: string, branch: string, sha: string) {

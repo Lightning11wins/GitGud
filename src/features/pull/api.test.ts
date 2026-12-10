@@ -15,12 +15,13 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { describe, expect, it, vi } from "vitest";
-import { fetchPull, markChanged } from "./api";
+import { GitHubError } from "@/api/client";
+import { deleteBranch, fetchPull, markChanged } from "./api";
 
-const github = vi.hoisted(() => ({ pull: {} as Record<string, unknown> }));
+const github = vi.hoisted(() => ({ pull: {} as Record<string, unknown>, deleteRef: async () => {} }));
 vi.mock("@/api/client", async (actual) => ({
   ...(await actual<object>()),
-  gql: async () => ({
+  gql: async (op: { name: string }) => (op.name === "DeleteRef" ? github.deleteRef() : {
     repository: {
       isPrivate: false,
       mergeCommitAllowed: true,
@@ -53,5 +54,21 @@ describe("markChanged", () => {
     const pull = await fetchPull("acme", "app", 3);
     expect(pull.state).toBe("MERGED");
     expect(pull.headRef).toBeNull();
+  });
+});
+
+describe("deleteBranch", () => {
+  it("counts a branch that's already gone as deleted", async () => {
+    github.deleteRef = async () => {
+      throw new GitHubError("Failed to run GraphQL DeleteRef: Could not resolve to a node", 200, [{ type: "NOT_FOUND" }]);
+    };
+    await expect(deleteBranch(OLD_REF.id)).resolves.toBeUndefined();
+  });
+
+  it("fails when GitHub refuses to delete the branch", async () => {
+    github.deleteRef = async () => {
+      throw new GitHubError("Failed to run GraphQL DeleteRef: Resource not accessible", 200, [{ type: "FORBIDDEN" }]);
+    };
+    await expect(deleteBranch(OLD_REF.id)).rejects.toThrow("Resource not accessible");
   });
 });
