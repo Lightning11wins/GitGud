@@ -16,6 +16,23 @@
 
 import { settings } from "./settings";
 
+/** The browser path the app is served under, without a trailing slash: "" at the site root. */
+function basePath(): string {
+  return import.meta.env.BASE_URL.replace(/\/$/, "");
+}
+
+/** The browser path for an in-app path. */
+export function toBrowserPath(appPath: string): string {
+  return basePath() + appPath;
+}
+
+/** The in-app path for a browser path under the app's base path. Other paths pass through unchanged. */
+export function fromBrowserPath(path: string): string {
+  const base = basePath();
+  if (path === base) return "/";
+  return path.startsWith(`${base}/`) ? path.slice(base.length) : path;
+}
+
 /** Path to a repo's default tab. */
 export function repoPath(owner: string, repo: string): string {
   const tab = settings.get().repoTab;
@@ -85,7 +102,7 @@ export function toAppPath(input: string): string | null {
   }
   const isGitHub = url.hostname === "github.com" || url.hostname === "www.github.com";
   if (!isGitHub && url.origin !== location.origin) return null;
-  const path = url.pathname.replace(/\/$/, "") || "/";
+  const path = (isGitHub ? url.pathname : fromBrowserPath(url.pathname)).replace(/\/$/, "") || "/";
   if (!SUPPORTED.some((re) => re.test(path)) || RESERVED_OWNERS.has(path.split("/")[1].toLowerCase())) return null;
   if (!path.split("/").slice(1, 3).every(isValidName)) return null;
   const repo = /^\/([^/]+)\/([^/]+)$/.exec(path);

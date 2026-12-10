@@ -14,10 +14,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSettings } from "./settings";
 import { matchRoutes } from "react-router";
-import { comparePath, githubAppPath, hasBadName, isValidName, isWebUrl, toAppPath } from "./githubUrl";
+import { comparePath, fromBrowserPath, githubAppPath, hasBadName, isValidName, isWebUrl, toAppPath, toBrowserPath } from "./githubUrl";
 
 vi.stubGlobal("location", { origin: "http://localhost" });
 
@@ -109,5 +109,29 @@ describe("isValidName", () => {
 
   it("rejects other names", () => {
     for (const name of ["", ".", "..", "a%2Fb", "a#b", "a?b", "a b", "a/b"]) expect(isValidName(name)).toBe(false);
+  });
+});
+
+describe("an app served under a base path", () => {
+  beforeEach(() => {
+    vi.stubEnv("BASE_URL", "/projects/gitgud/");
+    updateSettings({ repoTab: "all" });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("converts between in-app and browser paths", () => {
+    expect(toBrowserPath("/cli/cli/pull/1")).toBe("/projects/gitgud/cli/cli/pull/1");
+    expect(fromBrowserPath("/projects/gitgud/cli/cli/pull/1")).toBe("/cli/cli/pull/1");
+    expect(fromBrowserPath("/projects/gitgud")).toBe("/");
+  });
+
+  it("opens links to its own pages", () => {
+    expect(toAppPath("/projects/gitgud/cli/cli/pull/1")).toBe("/cli/cli/pull/1");
+    expect(toAppPath("http://localhost/projects/gitgud/cli/cli/issues?q=is%3Aopen")).toBe("/cli/cli/issues?q=is%3Aopen");
+    expect(toAppPath("/cli/cli/issues/2")).toBe("/cli/cli/issues/2");
+  });
+
+  it("keeps github.com paths whole", () => {
+    expect(toAppPath("https://github.com/projects/gitgud/issues")).toBe("/projects/gitgud/issues");
   });
 });

@@ -45,7 +45,7 @@ export function App() {
   if (status === "signed-out") return <Login />;
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <UrlHashProvider>
           <Routes>
             <Route element={<Layout />}>

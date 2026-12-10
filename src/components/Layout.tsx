@@ -148,7 +148,7 @@ export function Layout() {
       <header className="app-header">
         <div className="app-header-start">
           <Link to="/" className="brand" {...tooltip("GitGud dashboard", "label")}>
-            <img src="/favicon.svg" width={24} height={24} alt="" />
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} width={24} height={24} alt="" />
           </Link>
           {owner && (
             <nav className="crumbs truncate">

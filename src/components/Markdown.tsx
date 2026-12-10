@@ -23,7 +23,7 @@ import { useNavigate } from "react-router";
 import { freshBodyHtml } from "@/api/bodyHtml";
 import { keys } from "@/api/keys";
 import { copyText } from "@/lib/clipboard";
-import { githubAppPath } from "@/lib/githubUrl";
+import { fromBrowserPath, githubAppPath, toBrowserPath } from "@/lib/githubUrl";
 import { attachmentUrl, isSignedMedia, signedExpiry } from "@/lib/signedMedia";
 import { useDark } from "@/lib/theme";
 import { markdownPurify, mermaidHtml, sanitizeMarkdown } from "@/lib/trustedTypes";
@@ -44,7 +44,7 @@ markdownPurify.addHook("afterSanitizeAttributes", (node) => {
     const original = node.getAttribute("href")!;
     // Pages GitGud shows open here on any click, even in a new tab; the header's GitHub link leaves.
     const appPath = githubAppPath(original);
-    const href = appPath ?? attachmentUrl(original) ?? original;
+    const href = (appPath && toBrowserPath(appPath)) ?? attachmentUrl(original) ?? original;
     node.setAttribute("href", href);
     node.setAttribute("rel", "noopener noreferrer");
     if (!appPath && !href.startsWith("#")) node.setAttribute("target", "_blank");
@@ -277,7 +277,7 @@ export const Markdown = memo(function Markdown({ html, className, nodeId }: Mark
     const a = (e.target as HTMLElement).closest("a");
     if (a?.getAttribute("href")?.startsWith("/") && a.origin === location.origin) {
       e.preventDefault();
-      navigate(a.pathname + a.search + a.hash);
+      navigate(fromBrowserPath(a.pathname) + a.search + a.hash);
     }
   };
   if (!String(clean).trim()) return <div className={`markdown-body muted ${className ?? ""}`}><em>No description provided.</em></div>;
