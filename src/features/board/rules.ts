@@ -225,6 +225,8 @@ export interface Placement {
   since: string;
   /** Others with a review in progress, for PRs that need your review too. */
   othersReviewing: Party[];
+  /** Why the PR waits on the viewer; empty in Waiting on others. */
+  reasons: Reason[];
 }
 
 export interface PlaceOptions {
@@ -242,7 +244,12 @@ export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewe
   const isViewer = (p: Party | null) => !!p && (p.isTeam ? !!teamMembers[p.login]?.includes(viewer) : p.login === viewer);
   const mine = waits.filter((w) => isViewer(w.party));
   const othersReviewing = waits.flatMap((w) => (w.reason === "reviewing" && w.party && !isViewer(w.party) ? [w.party] : []));
-  const at = (column: Column, list: Wait[]): Placement => ({ column, since: list.reduce((a, w) => (w.since < a ? w.since : a), list[0]?.since ?? f.createdAt), othersReviewing });
+  const at = (column: Column, list: Wait[]): Placement => ({
+    column,
+    since: list.reduce((a, w) => (w.since < a ? w.since : a), list[0]?.since ?? f.createdAt),
+    othersReviewing,
+    reasons: column === "waiting" ? [] : [...new Set(list.filter((w) => isViewer(w.party)).map((w) => w.reason))],
+  });
   const of = (reasons: Reason[]) => mine.filter((w) => reasons.includes(w.reason));
 
   if (f.isDraft) return f.author?.login === viewer ? at("drafts", waits) : null;

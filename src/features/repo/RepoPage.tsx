@@ -133,7 +133,15 @@ export function RepoPage({ kind }: { kind?: Kind }) {
   const [filterError, setFilterError] = useState<unknown>();
   const setQ = (next: string) => {
     setFilterError(undefined);
-    setParams(pageQuery(next, view), { replace: true });
+    setParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === DEFAULT_Q) params.delete("q");
+        else params.set("q", next);
+        return params;
+      },
+      { replace: true },
+    );
   };
   const slug = `${owner}/${repo}`;
   useTitle(kind === "issue" ? "Issues" : kind === "pr" ? "Pull requests" : null, slug);

@@ -206,8 +206,15 @@ describe("place", () => {
 
   it("moves a PR someone else is reviewing to Waiting on others, unless asked to show it", () => {
     const f = facts({ requests: [{ reviewer: bob, requestedAt: "2026-11-02T00:00:00Z" }], eyes: [{ user: carol, createdAt: "2026-11-03T00:00:00Z" }] });
-    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", opts)).toEqual({ column: "waiting", since: "2026-11-02T00:00:00Z", othersReviewing: [carol] });
-    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", { ...opts, showReviewed: true })).toEqual({ column: "review", since: "2026-11-02T00:00:00Z", othersReviewing: [carol] });
+    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", opts)).toEqual({ column: "waiting", since: "2026-11-02T00:00:00Z", othersReviewing: [carol], reasons: [] });
+    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", { ...opts, showReviewed: true })).toEqual({ column: "review", since: "2026-11-02T00:00:00Z", othersReviewing: [carol], reasons: ["review-requested"] });
+  });
+
+  it("gives the reasons a PR waits on the viewer, and none in Waiting on others", () => {
+    const f = facts({ checks: "FAILURE", conflicting: true, requests: [{ reviewer: bob, requestedAt: "2026-11-02T00:00:00Z" }] });
+    expect(place(f, waitsOf(f, alice, DEPENDENCY_CHECKS), "alice", opts)?.reasons).toEqual(["checks-failing", "conflicts"]);
+    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", opts)?.reasons).toEqual(["review-requested"]);
+    expect(place(f, waitsOf(f, carol, DEPENDENCY_CHECKS), "carol", opts)?.reasons).toEqual([]);
   });
 
   it("counts a team request as the viewer's when they're on the team", () => {

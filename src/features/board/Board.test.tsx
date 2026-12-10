@@ -148,4 +148,33 @@ describe("Board", () => {
     updateSettings({ boardCollapsed: [] });
     height.mockRestore();
   });
+
+  it("shows only PRs waiting on the viewer for the reasons in the address, and clears the filter", () => {
+    auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
+    const conflicted = pull(1, alice, "2026-11-01T00:00:00Z");
+    conflicted.facts = { ...conflicted.facts, conflicting: true, requests: [{ reviewer: bob, requestedAt: null }] };
+    const failing = pull(2, alice, "2026-11-02T00:00:00Z");
+    failing.facts = { ...failing.facts, checks: "FAILURE", requests: [{ reviewer: bob, requestedAt: null }] };
+    const asked = pull(3, bob, "2026-11-03T00:00:00Z");
+    asked.facts = { ...asked.facts, requests: [{ reviewer: alice, requestedAt: null }] };
+    shown.data = board([conflicted, failing, asked, pull(4, bob, "2026-11-04T00:00:00Z")]);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    const At = () => <output aria-label="location">{useLocation().search}</output>;
+    render(
+      <MemoryRouter initialEntries={["/acme/app/pulls?view=board&waiting=conflicts"]}>
+        <Board owner="acme" repo="app" q="" />
+        <At />
+      </MemoryRouter>,
+    );
+    const titles = () => screen.queryAllByRole("link", { name: /^Change / }).map((a) => a.textContent);
+    expect(titles()).toEqual(["Change 1"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Waiting on you: Merge conflicts" }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent).sort()).toEqual(["Checks failing1", "Merge conflicts1", "Review requested1"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(screen.getByLabelText("location").textContent).toBe("?view=board");
+    expect(titles().sort()).toEqual(["Change 1", "Change 2", "Change 3", "Change 4"]);
+    height.mockRestore();
+  });
 });

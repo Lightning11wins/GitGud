@@ -15,9 +15,9 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { EyeIcon, GitPullRequestIcon, PersonIcon, SortDescIcon, TriangleDownIcon, XIcon } from "@primer/octicons-react";
+import { EyeIcon, FilterIcon, GitPullRequestIcon, PersonIcon, SortDescIcon, TriangleDownIcon, XIcon } from "@primer/octicons-react";
 import { auth } from "@/auth/token";
 import { Avatar } from "@/components/Avatar";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -69,24 +69,36 @@ export function boardColumns(data: BoardData, me: Party, viewer: string, { showR
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** Each reason's name, in the order the "Waiting on you" menu lists them. */
+const REASONS: Record<Reason, string> = {
+  "review-requested": "Review requested",
+  reviewing: "Reviewing",
+  replies: "Replies to answer",
+  "re-review": "Updated since changes requested",
+  approved: "Approved, not merged",
+  threads: "Unresolved threads",
+  "changes-requested": "Changes requested",
+  "checks-failing": "Checks failing",
+  conflicts: "Merge conflicts",
+  "needs-approval": "Needs more approvals",
+  "needs-reviewer": "Needs a reviewer",
+  author: "Next step is the author's",
+  draft: "Draft",
+  dependencies: "Waiting on a dependency",
+};
+
+const isReason = (s: string): s is Reason => Object.hasOwn(REASONS, s);
+
 function reasonText(w: Wait): string {
-  const texts: Record<Reason, string> = {
-    draft: "Draft",
-    "review-requested": "Review requested",
-    reviewing: "Reviewing",
-    threads: `${plural(w.count ?? 1, "unresolved thread", "unresolved threads")}`,
-    replies: `${plural(w.count ?? 1, "reply", "replies")} to answer`,
-    "changes-requested": "Changes requested",
-    "re-review": "Updated since changes requested",
-    "checks-failing": "Checks failing",
-    conflicts: "Merge conflicts",
-    dependencies: "Waiting on a dependency",
-    approved: "Approved, not merged",
-    "needs-approval": "Needs more approvals",
-    "needs-reviewer": "Needs a reviewer",
-    author: "Next step is the author's",
-  };
-  return texts[w.reason];
+  if (w.reason === "threads") return plural(w.count ?? 1, "unresolved thread", "unresolved threads");
+  if (w.reason === "replies") return `${plural(w.count ?? 1, "reply", "replies")} to answer`;
+  return REASONS[w.reason];
+}
+
+/** `columns` with only the cards waiting on the viewer for one of `reasons`. */
+export function filterByReason(columns: Record<Column, Card[]>, reasons: Reason[]): Record<Column, Card[]> {
+  const keep = (c: Card) => c.placement.reasons.some((r) => reasons.includes(r));
+  return Object.fromEntries(COLUMNS.map((c) => [c.id, columns[c.id].filter(keep)])) as Record<Column, Card[]>;
 }
 
 /** How long ago `since` was, briefly, like "3d". */
@@ -316,6 +328,53 @@ function SortMenu() {
   );
 }
 
+/** Picks the reasons a PR waits on the viewer to filter the board by, listing those on the board with their counts. */
+function WaitingMenu({ columns, selected, onChange }: { columns: Record<Column, Card[]> | undefined; selected: Reason[]; onChange: (reasons: Reason[]) => void }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const counts = useMemo(() => {
+    const out = new Map<Reason, number>();
+    for (const cards of Object.values(columns ?? {})) for (const c of cards) for (const r of c.placement.reasons) out.set(r, (out.get(r) ?? 0) + 1);
+    return out;
+  }, [columns]);
+  const items = (Object.keys(REASONS) as Reason[]).filter((r) => counts.has(r) || selected.includes(r));
+  const label = selected.length === 0 ? "Waiting on you" : selected.length === 1 ? `Waiting on you: ${REASONS[selected[0]]}` : `Waiting on you: ${selected.length} reasons`;
+  return (
+    <>
+      <button className="btn invisible sm" aria-expanded={!!anchor} onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
+        <FilterIcon size={16} />
+        {label}
+        <TriangleDownIcon size={16} />
+      </button>
+      {selected.length > 0 && (
+        <button className="btn sm icon invisible" onClick={() => onChange([])} {...tooltip("Clear filter", "label")}>
+          <XIcon size={14} />
+        </button>
+      )}
+      {anchor && (
+        <SelectMenu
+          anchor={anchor}
+          title="Show PRs waiting on you for"
+          items={items}
+          getKey={(r) => r}
+          getText={(r) => REASONS[r]}
+          renderItem={(r) => (
+            <span className="row" style={{ gap: 6 }}>
+              {REASONS[r]}
+              <span className="counter">{counts.get(r) ?? 0}</span>
+            </span>
+          )}
+          initial={selected}
+          multiple
+          onApply={(keys) => onChange(keys.filter(isReason))}
+          onClose={() => setAnchor(null)}
+          filterable={false}
+          emptyText="Nothing is waiting on you"
+        />
+      )}
+    </>
+  );
+}
+
 function ViewAs({ data, me, viewAs, setViewAs }: { data: BoardData | undefined; me: Party; viewAs: Party | null; setViewAs: (p: Party | null) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const list = useMemo(() => people(data, me), [data, me]);
@@ -368,6 +427,16 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
     () => data && boardColumns(data, me, as, { showReviewed: prefs.boardShowReviewed, sort: prefs.boardSort, dependencyChecks: prefs.boardDependencyChecks }),
     [data, me, as, prefs.boardShowReviewed, prefs.boardSort, prefs.boardDependencyChecks],
   );
+  const [params, setParams] = useSearchParams();
+  const waiting = useMemo(() => params.getAll("waiting").filter(isReason), [params]);
+  const setWaiting = (reasons: Reason[]) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("waiting");
+      for (const r of reasons) next.append("waiting", r);
+      return next;
+    });
+  const shown = useMemo(() => columns && (waiting.length ? filterByReason(columns, waiting) : columns), [columns, waiting]);
   const collapse = (c: (typeof COLUMNS)[number]) => prefs.boardCollapsed.includes(c.id);
   const toggle = (c: (typeof COLUMNS)[number]) =>
     updateSettings({ boardCollapsed: collapse(c) ? prefs.boardCollapsed.filter((id) => id !== c.id) : [...prefs.boardCollapsed, c.id] });
@@ -378,9 +447,9 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
     return () => clearTimeout(timer);
   }, [highlight]);
   const findCard = (target: string, number: number) => {
-    if (!columns || target.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return false;
+    if (!shown || target.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return false;
     for (const c of COLUMNS) {
-      const card = columns[c.id].find((card) => card.item.number === number);
+      const card = shown[c.id].find((card) => card.item.number === number);
       if (!card) continue;
       if (collapse(c)) toggle(c);
       setHighlight({ id: card.item.id });
@@ -390,7 +459,7 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
   };
   const bodyRef = useRef<HTMLDivElement>(null);
   const top = useDocumentTop(bodyRef);
-  const grid = columns ? COLUMNS.map((c) => (collapse(c) ? "minmax(var(--board-strip), max-content)" : "minmax(200px, 1fr)")).join(" ") : undefined;
+  const grid = shown ? COLUMNS.map((c) => (collapse(c) ? "minmax(var(--board-strip), max-content)" : "minmax(200px, 1fr)")).join(" ") : undefined;
 
   return (
     <div className="board">
@@ -402,6 +471,7 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
         {prefs.debugViewAs && <ViewAs data={data} me={me} viewAs={viewAs} setViewAs={setViewAs} />}
         <span className="grow" />
         <Spinner label="Checking for updates" show={board.isFetching && !!data} />
+        <WaitingMenu columns={columns} selected={waiting} onChange={setWaiting} />
         <SortMenu />
       </div>
       {board.error && (
@@ -421,8 +491,8 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
       )}
       <FindCard.Provider value={findCard}>
         <div ref={bodyRef} className="board-cols" style={{ "--board-top": `${top}px`, gridTemplateColumns: grid } as CSSProperties}>
-          {columns
-            ? COLUMNS.map((c) => <BoardColumn key={c.id} column={c} cards={columns[c.id]} viewer={as} collapsed={collapse(c)} onToggle={() => toggle(c)} highlight={highlight} />)
+          {shown
+            ? COLUMNS.map((c) => <BoardColumn key={c.id} column={c} cards={shown[c.id]} viewer={as} collapsed={collapse(c)} onToggle={() => toggle(c)} highlight={highlight} />)
             : !board.error && (
                 <div className="blankslate board-loading">
                   <Spinner size={20} label="Loading pull requests" />
