@@ -273,14 +273,27 @@ describe("dependencies", () => {
     expect(column(f, alice)).toBe("yours");
   });
 
-  it("waits on the author as usual when another check fails, the PR conflicts, or the checks are unknown", () => {
+  it("asks reviewers as usual when another check fails or the PR conflicts, without blaming the dependency check", () => {
+    const conflicting = blocked({ failingChecks: [dpulls("Depends on  #170")], conflicting: true });
+    expect(waiting(conflicting)).toEqual([
+      ["bob", "review-requested"],
+      ["alice", "conflicts"],
+      [null, "dependencies"],
+    ]);
+    expect(column(conflicting, alice)).toBe("yours");
+    expect(waiting(blocked({ failingChecks: [dpulls("Depends on  #97"), { name: "build", title: "Build failed" }] }))).toEqual([
+      ["bob", "review-requested"],
+      ["alice", "checks-failing"],
+      [null, "dependencies"],
+    ]);
+  });
+
+  it("waits on the author as usual when the checks are unknown or none is a dependency check", () => {
     const usual = [
       ["bob", "review-requested"],
       ["alice", "checks-failing"],
     ];
-    expect(waiting(blocked({ failingChecks: [dpulls("Depends on  #97"), { name: "build", title: "Build failed" }] }))).toEqual(usual);
     expect(waiting(blocked({ failingChecks: null }))).toEqual(usual);
-    expect(waiting(blocked({ conflicting: true }))).toEqual([...usual, ["alice", "conflicts"]]);
     expect(waiting(blocked({ failingChecks: [{ name: "ci", title: "Depends on  #97" }] }))).toEqual(usual);
   });
 });

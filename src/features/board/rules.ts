@@ -103,13 +103,12 @@ const latest = (...times: (string | null | undefined)[]) => times.reduce<string 
 const DEPENDENCY_REF = /(?:\b([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
 
 /**
- * The PRs `f` waits on when every failing check is one of `dependencyChecks` and it doesn't conflict,
- * read from those checks' titles, like "Depends on #97 owner/repo#3"; else null.
+ * The PRs `f` waits on when any of `dependencyChecks` fails, read from those checks' titles,
+ * like "Depends on #97 owner/repo#3"; else null.
  */
 export function dependenciesOf(f: PullFacts, dependencyChecks: string[]): Dependency[] | null {
-  const failing = f.failingChecks;
-  if ((f.checks !== "FAILURE" && f.checks !== "ERROR") || f.conflicting || !failing?.length) return null;
-  if (!failing.every((c) => dependencyChecks.includes(c.name))) return null;
+  const failing = f.failingChecks?.filter((c) => dependencyChecks.includes(c.name));
+  if (!failing?.length) return null;
   const deps = new Map<string, Dependency>();
   for (const c of failing) {
     for (const [, repo, n] of (c.title ?? "").matchAll(DEPENDENCY_REF)) deps.set(`${repo ?? ""}#${n}`, { ...(repo && { repo }), number: Number(n) });
@@ -125,13 +124,17 @@ export function dependenciesOf(f: PullFacts, dependencyChecks: string[]): Depend
  * or comment), and the author for failing checks or conflicts. When none of those apply, it waits on
  * every approver except bots to merge it, or else on the author.
  *
- * A PR whose only failing checks are `dependencyChecks` (see `dependenciesOf`) waits on its dependencies
- * instead of on requested reviewers, re-reviews, approvers, or the author for checks.
+ * A failing dependency check (see `dependenciesOf`) means the PR waits on its dependencies, never on the
+ * author for checks. When nothing else blocks it (other failing checks or conflicts), it waits on them
+ * instead of on requested reviewers, re-reviews, or approvers.
  */
 export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wait[] {
   const author = f.author?.login;
   if (f.isDraft) return f.author ? [{ party: f.author, reason: "draft", since: f.draftChangedAt ?? f.createdAt }] : [];
   const deps = dependenciesOf(f, dependencyChecks);
+  const isDependencyCheck = (c: { name: string }) => dependencyChecks.includes(c.name);
+  const otherChecksFail = (f.checks === "FAILURE" || f.checks === "ERROR") && !(f.failingChecks?.length && f.failingChecks.every(isDependencyCheck));
+  const onlyDeps = !!deps && !otherChecksFail && !f.conflicting;
   const waits: Wait[] = [];
   const add = (party: Party | null, reason: Reason, since: string, count?: number) => {
     if (!party) return;
@@ -154,7 +157,7 @@ export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wa
   }
 
   for (const r of f.requests) {
-    if (deps || reviewing.has(r.reviewer.login)) continue;
+    if (onlyDeps || reviewing.has(r.reviewer.login)) continue;
     add(r.reviewer, "review-requested", r.requestedAt ?? f.draftChangedAt ?? f.createdAt);
   }
   for (const w of reviewing.values()) add(w.party, "reviewing", w.since);
@@ -182,11 +185,11 @@ export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wa
     if (o.state !== "CHANGES_REQUESTED" || login === author || requested.has(login) || reviewing.has(login) || inThreads.has(login)) continue;
     const response = latest(f.lastCommitAt, f.authorCommentAt, authorReviewAt);
     if (!response || response <= o.submittedAt) add(f.author, "changes-requested", o.submittedAt);
-    else if (!deps) add(o.author, "re-review", response);
+    else if (!onlyDeps) add(o.author, "re-review", response);
   }
 
   const touched = f.lastCommitAt ?? f.createdAt;
-  if (!deps && (f.checks === "FAILURE" || f.checks === "ERROR")) add(f.author, "checks-failing", touched);
+  if (otherChecksFail) add(f.author, "checks-failing", touched);
   if (f.conflicting) add(f.author, "conflicts", touched);
   if (deps) waits.push({ party: null, reason: "dependencies", since: touched, deps });
   if (waits.length) return waits;
