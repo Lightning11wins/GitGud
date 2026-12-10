@@ -307,7 +307,7 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
   const toggle = (c: (typeof COLUMNS)[number]) => setChosen((s) => ({ ...s, [c.id]: !collapse(c) }));
   const bodyRef = useRef<HTMLDivElement>(null);
   const top = useDocumentTop(bodyRef);
-  const grid = columns ? COLUMNS.map((c) => (collapse(c) ? "var(--board-strip)" : "minmax(200px, 1fr)")).join(" ") : undefined;
+  const grid = columns ? COLUMNS.map((c) => (collapse(c) ? "minmax(var(--board-strip), max-content)" : "minmax(200px, 1fr)")).join(" ") : undefined;
 
   return (
     <div className="board">
