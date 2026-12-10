@@ -173,7 +173,7 @@ export type Column = "drafts" | "yours" | "review" | "reviewing" | "merge" | "wa
 
 /** Board columns, left to right. */
 export const COLUMNS: { id: Column; title: string; needsYou: boolean }[] = [
-  { id: "drafts", title: "Others' drafts", needsYou: false },
+  { id: "drafts", title: "Your drafts", needsYou: false },
   { id: "yours", title: "Your PRs", needsYou: true },
   { id: "review", title: "Needs your review", needsYou: true },
   { id: "reviewing", title: "Your review in progress", needsYou: true },
@@ -198,16 +198,16 @@ export interface PlaceOptions {
 
 const OWN_REVIEW: Reason[] = ["reviewing", "replies", "re-review"];
 
-/** The column a PR with `waits` goes in on `viewer`'s board. */
-export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewed, teamMembers }: PlaceOptions): Placement {
+/** The column a PR with `waits` goes in on `viewer`'s board, or null when it stays off: other people's drafts aren't ready for anyone else. */
+export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewed, teamMembers }: PlaceOptions): Placement | null {
   const isViewer = (p: Party) => (p.isTeam ? !!teamMembers[p.login]?.includes(viewer) : p.login === viewer);
   const mine = waits.filter((w) => isViewer(w.party));
   const othersReviewing = waits.filter((w) => w.reason === "reviewing" && !isViewer(w.party)).map((w) => w.party);
   const at = (column: Column, list: Wait[]): Placement => ({ column, since: list.reduce((a, w) => (w.since < a ? w.since : a), list[0]?.since ?? f.createdAt), othersReviewing });
   const of = (reasons: Reason[]) => mine.filter((w) => reasons.includes(w.reason));
 
+  if (f.isDraft) return f.author?.login === viewer ? at("drafts", waits) : null;
   if (f.author?.login === viewer && mine.length) return at("yours", mine);
-  if (f.isDraft) return at("drafts", waits);
   if (of(OWN_REVIEW).length) return at("reviewing", of(OWN_REVIEW));
   const requested = of(["review-requested"]);
   if (requested.length && (showReviewed || !othersReviewing.length)) return at("review", requested);

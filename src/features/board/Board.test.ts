@@ -61,14 +61,11 @@ function board(pulls: { item: ListItem; facts: PullFacts }[]): BoardData {
 }
 
 describe("boardColumns", () => {
-  it("puts the viewer's drafts in Your PRs below their ready PRs, and other people's in Others' drafts", () => {
-    const data = board([
-      pull(1, alice, "2026-11-01T00:00:00Z", true),
-      pull(2, alice, "2026-11-05T00:00:00Z"),
-      pull(3, bob, "2026-11-02T00:00:00Z", true),
-    ]);
+  it("puts the viewer's drafts in Your drafts and leaves other people's drafts off", () => {
+    const data = board([pull(1, alice, "2026-11-01T00:00:00Z", true), pull(2, alice, "2026-11-05T00:00:00Z"), pull(3, bob, "2026-11-02T00:00:00Z", true)]);
     const cols = boardColumns(data, alice, "alice", false);
-    expect(cols.yours.map((c) => c.item.number)).toEqual([2, 1]);
-    expect(cols.drafts.map((c) => c.item.number)).toEqual([3]);
+    expect(cols.drafts.map((c) => c.item.number)).toEqual([1]);
+    expect(cols.yours.map((c) => c.item.number)).toEqual([2]);
+    expect(Object.values(cols).flat().map((c) => c.item.number)).not.toContain(3);
   });
 });

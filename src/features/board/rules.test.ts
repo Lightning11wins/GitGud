@@ -51,7 +51,7 @@ const opts: PlaceOptions = { showReviewed: false, teamMembers: {} };
 
 /** `[login, reason]` pairs `f` waits on, as seen by `me`. */
 const waiting = (f: PullFacts, me = carol) => waitsOf(f, me).map((w) => [w.party.login, w.reason]);
-const column = (f: PullFacts, viewer: Party, o = opts) => place(f, waitsOf(f, viewer), viewer.login, o).column;
+const column = (f: PullFacts, viewer: Party, o = opts) => place(f, waitsOf(f, viewer), viewer.login, o)?.column;
 
 describe("waitsOf", () => {
   it("waits on only the author of a draft", () => {
@@ -170,8 +170,8 @@ describe("waitsOf", () => {
 describe("place", () => {
   it("follows the lifecycle from user B's view", () => {
     let f = facts({ isDraft: true });
-    expect(column(f, bob)).toBe("drafts");
-    expect(column(f, alice)).toBe("yours");
+    expect(column(f, bob)).toBeUndefined();
+    expect(column(f, alice)).toBe("drafts");
 
     // Ready for review; Greptile picks it up.
     f = { ...f, isDraft: false, draftChangedAt: "2026-11-02T00:00:00Z", eyes: [{ user: greptile, createdAt: "2026-11-02T00:01:00Z" }] };
@@ -227,6 +227,6 @@ describe("place", () => {
       lastCommitAt: "2026-11-03T00:00:00Z",
       latestReviews: [review(bob, "COMMENTED", "2026-11-05T00:00:00Z")],
     });
-    expect(place(f, waitsOf(f, alice), "alice", opts).since).toBe("2026-11-03T00:00:00Z");
+    expect(place(f, waitsOf(f, alice), "alice", opts)?.since).toBe("2026-11-03T00:00:00Z");
   });
 });
