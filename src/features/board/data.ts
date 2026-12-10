@@ -42,7 +42,10 @@ const ACTOR = `__typename login avatarUrl(size: 40)`;
 
 const BOARD_FIELDS = `
   mergeable
-  statusCheckRollup { state }
+  statusCheckRollup {
+    state
+    contexts(first: 100) { pageInfo { hasNextPage } nodes { ... on CheckRun { name conclusion title } ... on StatusContext { context state } } }
+  }
   reviewRequests(first: 30) {
     nodes { requestedReviewer { __typename ... on User { login avatarUrl(size: 40) } ... on Bot { login avatarUrl(size: 40) } ... on Mannequin { login avatarUrl(size: 40) } ... on Team { id combinedSlug avatarUrl(size: 40) } } }
   }
@@ -89,11 +92,12 @@ export const TEAM_MEMBERS_QUERY = gqlQuery("BoardTeams", "$ids: [ID!]!", `
 type RawActor = { __typename?: string; login: string; avatarUrl: string } | null;
 type RawReview = { author: RawActor; state: FactReview["state"]; submittedAt: string | null };
 type RawReviewer = { __typename: string; login?: string; avatarUrl?: string; id?: string; combinedSlug?: string } | null;
+type RawCheck = { name: string; conclusion: string | null; title: string | null } | { context: string; state: string };
 type RawEvent = { __typename: string; createdAt?: string; requestedReviewer?: { login?: string; combinedSlug?: string } | null };
 
 interface RawPull extends ListItem {
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
-  statusCheckRollup: { state: string } | null;
+  statusCheckRollup: { state: string; contexts: { pageInfo: { hasNextPage: boolean }; nodes: (RawCheck | null)[] } } | null;
   reviewRequests: { nodes: { requestedReviewer: RawReviewer }[] };
   latestReviews: { nodes: RawReview[] };
   latestOpinionatedReviews: { nodes: RawReview[] };
@@ -139,6 +143,20 @@ function toReviews(nodes: RawReview[]): FactReview[] {
   });
 }
 
+/** Check run conclusions that don't fail a PR. */
+const PASSING_RUNS = ["SUCCESS", "NEUTRAL", "SKIPPED"];
+
+/** A check rollup's finished, unpassed check runs and failed statuses; null when it has too many to list. */
+function toFailingChecks(rollup: RawPull["statusCheckRollup"]): PullFacts["failingChecks"] {
+  if (!rollup) return [];
+  if (rollup.contexts.pageInfo.hasNextPage) return null;
+  return rollup.contexts.nodes.flatMap((c) => {
+    if (!c) return [];
+    if ("context" in c) return c.state === "FAILURE" || c.state === "ERROR" ? [{ name: c.context, title: null }] : [];
+    return c.conclusion && !PASSING_RUNS.includes(c.conclusion) ? [{ name: c.name, title: c.title }] : [];
+  });
+}
+
 /** A PR's facts from its board search node. Threads come separately. */
 export function toFacts(p: RawPull): PullFacts {
   const events = p.timelineItems.nodes.filter((e): e is RawEvent => !!e);
@@ -152,6 +170,7 @@ export function toFacts(p: RawPull): PullFacts {
     draftChangedAt: latestOf(events.filter((e) => e.__typename !== "ReviewRequestedEvent").map((e) => e.createdAt)),
     lastCommitAt: p.commits.nodes[0]?.commit.committedDate ?? null,
     checks: p.statusCheckRollup?.state ?? null,
+    failingChecks: toFailingChecks(p.statusCheckRollup),
     conflicting: p.mergeable === "CONFLICTING",
     reviewDecision: p.reviewDecision ?? null,
     requests: p.reviewRequests.nodes.flatMap(({ requestedReviewer: r }) => {

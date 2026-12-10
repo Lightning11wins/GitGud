@@ -117,6 +117,18 @@
   border-radius: var(--radius);
   background: var(--bg);
 }
+/* A card a dependency link jumped to. */
+.board-card[data-highlight] {
+  animation: board-highlight 2s ease-out;
+}
+@keyframes board-highlight {
+  0%,
+  40% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-muted);
+    background: var(--accent-subtle);
+  }
+}
 .board-card-title {
   color: var(--fg);
   font-weight: 600;

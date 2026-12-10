@@ -135,3 +135,31 @@ describe("board loads", () => {
     expect(data.facts[row.id].threads).toEqual(openThread);
   });
 });
+
+describe("board facts", () => {
+  const withChecks = (contexts: unknown[], hasNextPage = false) =>
+    gh.gql("BoardList", () => ({
+      search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ ...node, statusCheckRollup: { state: "FAILURE", contexts: { pageInfo: { hasNextPage }, nodes: contexts } } }] },
+    }));
+
+  it("list failing check runs with their titles, and failing statuses", async () => {
+    withChecks([
+      { name: "dpulls", conclusion: "FAILURE", title: "Depends on  #97 #170" },
+      { name: "build", conclusion: "SUCCESS", title: "Build passed" },
+      { name: "lint", conclusion: null, title: null },
+      { context: "ci/jenkins", state: "ERROR" },
+      { context: "ci/docs", state: "SUCCESS" },
+    ]);
+    const data = await load();
+    expect(data.facts[row.id].failingChecks).toEqual([
+      { name: "dpulls", title: "Depends on  #97 #170" },
+      { name: "ci/jenkins", title: null },
+    ]);
+  });
+
+  it("leave failing checks unknown when there are too many to list", async () => {
+    withChecks([{ name: "build", conclusion: "SUCCESS", title: "Build passed" }], true);
+    const data = await load();
+    expect(data.facts[row.id].failingChecks).toBeNull();
+  });
+});

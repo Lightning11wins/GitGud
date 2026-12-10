@@ -44,6 +44,8 @@ export interface PullFacts {
   lastCommitAt: string | null;
   /** The head commit's check rollup state, like "SUCCESS" or "FAILURE". */
   checks: string | null;
+  /** The head commit's failing checks and statuses, with each check run's title; null when there are too many to list. */
+  failingChecks: { name: string; title: string | null }[] | null;
   conflicting: boolean;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   /** Outstanding review requests, with when each was last made. */
@@ -71,20 +73,49 @@ export type Reason =
   | "re-review"
   | "checks-failing"
   | "conflicts"
+  | "dependencies"
   | "approved"
   | "needs-approval"
   | "needs-reviewer"
   | "author";
 
-/** One party a PR waits on, why, and since when. `count` is the number of threads for `threads` and `replies`. */
+/** A PR another one depends on. `repo` is `owner/name` when it's in another repo. */
+export interface Dependency {
+  repo?: string;
+  number: number;
+}
+
+/**
+ * One party a PR waits on, why, and since when. `count` is the number of threads for `threads` and `replies`.
+ * `dependencies` waits have no party, and `deps` lists the PRs they wait on (empty when none could be read).
+ */
 export interface Wait {
-  party: Party;
+  party: Party | null;
   reason: Reason;
   since: string;
   count?: number;
+  deps?: Dependency[];
 }
 
 const latest = (...times: (string | null | undefined)[]) => times.reduce<string | null>((a, b) => (b && (!a || b > a) ? b : a), null);
+
+/** Dependency references in a check title: `#N` or `owner/repo#N`. */
+const DEPENDENCY_REF = /(?:\b([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
+
+/**
+ * The PRs `f` waits on when every failing check is one of `dependencyChecks` and it doesn't conflict,
+ * read from those checks' titles, like "Depends on #97 owner/repo#3"; else null.
+ */
+export function dependenciesOf(f: PullFacts, dependencyChecks: string[]): Dependency[] | null {
+  const failing = f.failingChecks;
+  if ((f.checks !== "FAILURE" && f.checks !== "ERROR") || f.conflicting || !failing?.length) return null;
+  if (!failing.every((c) => dependencyChecks.includes(c.name))) return null;
+  const deps = new Map<string, Dependency>();
+  for (const c of failing) {
+    for (const [, repo, n] of (c.title ?? "").matchAll(DEPENDENCY_REF)) deps.set(`${repo ?? ""}#${n}`, { ...(repo && { repo }), number: Number(n) });
+  }
+  return [...deps.values()];
+}
 
 /**
  * Who a PR waits on and why. `me` is the signed-in user, whose unsubmitted review (`pendingReviewAt`)
@@ -93,14 +124,18 @@ const latest = (...times: (string | null | undefined)[]) => times.reduce<string 
  * post last in each unresolved thread, reviewers who requested changes (or the author, until they push
  * or comment), and the author for failing checks or conflicts. When none of those apply, it waits on
  * every approver except bots to merge it, or else on the author.
+ *
+ * A PR whose only failing checks are `dependencyChecks` (see `dependenciesOf`) waits on its dependencies
+ * instead of on requested reviewers, re-reviews, approvers, or the author for checks.
  */
-export function waitsOf(f: PullFacts, me: Party): Wait[] {
+export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wait[] {
   const author = f.author?.login;
   if (f.isDraft) return f.author ? [{ party: f.author, reason: "draft", since: f.draftChangedAt ?? f.createdAt }] : [];
+  const deps = dependenciesOf(f, dependencyChecks);
   const waits: Wait[] = [];
   const add = (party: Party | null, reason: Reason, since: string, count?: number) => {
     if (!party) return;
-    const found = waits.find((w) => w.party.login === party.login && w.reason === reason);
+    const found = waits.find((w) => w.party?.login === party.login && w.reason === reason);
     if (!found) waits.push({ party, reason, since, ...(count && { count }) });
     else {
       if (since < found.since) found.since = since;
@@ -119,7 +154,7 @@ export function waitsOf(f: PullFacts, me: Party): Wait[] {
   }
 
   for (const r of f.requests) {
-    if (reviewing.has(r.reviewer.login)) continue;
+    if (deps || reviewing.has(r.reviewer.login)) continue;
     add(r.reviewer, "review-requested", r.requestedAt ?? f.draftChangedAt ?? f.createdAt);
   }
   for (const w of reviewing.values()) add(w.party, "reviewing", w.since);
@@ -146,13 +181,14 @@ export function waitsOf(f: PullFacts, me: Party): Wait[] {
     const login = o.author.login;
     if (o.state !== "CHANGES_REQUESTED" || login === author || requested.has(login) || reviewing.has(login) || inThreads.has(login)) continue;
     const response = latest(f.lastCommitAt, f.authorCommentAt, authorReviewAt);
-    if (response && response > o.submittedAt) add(o.author, "re-review", response);
-    else add(f.author, "changes-requested", o.submittedAt);
+    if (!response || response <= o.submittedAt) add(f.author, "changes-requested", o.submittedAt);
+    else if (!deps) add(o.author, "re-review", response);
   }
 
   const touched = f.lastCommitAt ?? f.createdAt;
-  if (f.checks === "FAILURE" || f.checks === "ERROR") add(f.author, "checks-failing", touched);
+  if (!deps && (f.checks === "FAILURE" || f.checks === "ERROR")) add(f.author, "checks-failing", touched);
   if (f.conflicting) add(f.author, "conflicts", touched);
+  if (deps) waits.push({ party: null, reason: "dependencies", since: touched, deps });
   if (waits.length) return waits;
 
   const human = (r: FactReview) => r.author.login !== author && !r.author.isBot;
@@ -200,9 +236,9 @@ const OWN_REVIEW: Reason[] = ["reviewing", "replies", "re-review", "approved"];
 
 /** The column a PR with `waits` goes in on `viewer`'s board, or null when it stays off: other people's drafts aren't ready for anyone else. */
 export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewed, teamMembers }: PlaceOptions): Placement | null {
-  const isViewer = (p: Party) => (p.isTeam ? !!teamMembers[p.login]?.includes(viewer) : p.login === viewer);
+  const isViewer = (p: Party | null) => !!p && (p.isTeam ? !!teamMembers[p.login]?.includes(viewer) : p.login === viewer);
   const mine = waits.filter((w) => isViewer(w.party));
-  const othersReviewing = waits.filter((w) => w.reason === "reviewing" && !isViewer(w.party)).map((w) => w.party);
+  const othersReviewing = waits.flatMap((w) => (w.reason === "reviewing" && w.party && !isViewer(w.party) ? [w.party] : []));
   const at = (column: Column, list: Wait[]): Placement => ({ column, since: list.reduce((a, w) => (w.since < a ? w.since : a), list[0]?.since ?? f.createdAt), othersReviewing });
   const of = (reasons: Reason[]) => mine.filter((w) => reasons.includes(w.reason));
 

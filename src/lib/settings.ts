@@ -35,12 +35,14 @@ export interface Settings {
   boardSort: "longest" | "shortest";
   /** Ids of the PR board columns the user collapsed. */
   boardCollapsed: string[];
+  /** Names of checks that fail only while a PR has unmerged dependencies, which their titles list. */
+  boardDependencyChecks: string[];
   /** Debug: show a "View as" picker on the PR board. */
   debugViewAs: boolean;
 }
 
 const KEY = "gitgud-settings";
-const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, boardSort: "longest", boardCollapsed: [], debugViewAs: false };
+const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, boardSort: "longest", boardCollapsed: [], boardDependencyChecks: ["dpulls"], debugViewAs: false };
 
 function read(): Settings {
   try {

@@ -16,10 +16,11 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListItem } from "@/features/repo/searchList";
 import { auth } from "@/auth/token";
+import { updateSettings } from "@/lib/settings";
 import { Board, boardColumns } from "./Board";
 import type { BoardData } from "./data";
 import { COLUMNS, type Party, type PullFacts } from "./rules";
@@ -34,7 +35,7 @@ const bob: Party = { login: "bob", avatarUrl: "https://avatars.githubusercontent
 
 /** An open PR opened at `createdAt` that no one has reviewed yet, so it waits on its author. */
 function pull(number: number, author: Party, createdAt: string, isDraft = false): { item: ListItem; facts: PullFacts } {
-  const item = { __typename: "PullRequest", id: `PR_${number}`, number, title: `Change ${number}`, state: "OPEN", createdAt, updatedAt: createdAt, isDraft, author } as unknown as ListItem;
+  const item = { __typename: "PullRequest", id: `PR_${number}`, number, title: `Change ${number}`, state: "OPEN", createdAt, updatedAt: createdAt, isDraft, author, repository: { nameWithOwner: "acme/app" } } as unknown as ListItem;
   const facts: PullFacts = {
     author,
     isDraft,
@@ -42,6 +43,7 @@ function pull(number: number, author: Party, createdAt: string, isDraft = false)
     draftChangedAt: null,
     lastCommitAt: createdAt,
     checks: "SUCCESS",
+    failingChecks: [],
     conflicting: false,
     reviewDecision: null,
     requests: [],
@@ -72,7 +74,7 @@ function board(pulls: { item: ListItem; facts: PullFacts }[]): BoardData {
 describe("boardColumns", () => {
   it("puts the viewer's drafts in Your drafts and leaves other people's drafts off", () => {
     const data = board([pull(1, alice, "2026-11-01T00:00:00Z", true), pull(2, alice, "2026-11-05T00:00:00Z"), pull(3, bob, "2026-11-02T00:00:00Z", true)]);
-    const cols = boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest" });
+    const cols = boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest", dependencyChecks: [] });
     expect(cols.drafts.map((c) => c.item.number)).toEqual([1]);
     expect(cols.yours.map((c) => c.item.number)).toEqual([2]);
     expect(Object.values(cols).flat().map((c) => c.item.number)).not.toContain(3);
@@ -80,15 +82,15 @@ describe("boardColumns", () => {
 
   it("orders cards by how long they've waited, either way", () => {
     const data = board([pull(1, alice, "2026-11-05T00:00:00Z"), pull(2, alice, "2026-11-01T00:00:00Z"), pull(3, alice, "2026-11-03T00:00:00Z")]);
-    expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest" }).yours.map((c) => c.item.number)).toEqual([2, 3, 1]);
-    expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "shortest" }).yours.map((c) => c.item.number)).toEqual([1, 3, 2]);
+    expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest", dependencyChecks: [] }).yours.map((c) => c.item.number)).toEqual([2, 3, 1]);
+    expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "shortest", dependencyChecks: [] }).yours.map((c) => c.item.number)).toEqual([1, 3, 2]);
   });
 
   it("keeps a PR the viewer approved but hasn't merged in Your review in progress", () => {
     const p = pull(1, bob, "2026-11-01T00:00:00Z");
     const approval = { author: alice, state: "APPROVED" as const, submittedAt: "2026-11-02T00:00:00Z" };
     p.facts = { ...p.facts, latestReviews: [approval], opinions: [approval], reviewDecision: "APPROVED" };
-    const cols = boardColumns(board([p]), alice, "alice", { showReviewed: false, sort: "longest" });
+    const cols = boardColumns(board([p]), alice, "alice", { showReviewed: false, sort: "longest", dependencyChecks: [] });
     expect(cols.reviewing.map((c) => [c.item.number, c.waits.map((w) => w.reason)])).toEqual([[1, ["approved"]]]);
   });
 });
@@ -116,5 +118,34 @@ describe("Board", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Waiting on others/ }));
     expect(expanded(/Waiting on others/)).toBe("true");
+  });
+
+  it("links a PR's dependencies, jumping to ones on the board and opening the rest", () => {
+    auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
+    const blocked = pull(1, bob, "2026-11-05T00:00:00Z");
+    blocked.facts = { ...blocked.facts, checks: "FAILURE", failingChecks: [{ name: "dpulls", title: "Depends on  #2 #99" }] };
+    shown.data = board([blocked, pull(2, alice, "2026-11-06T00:00:00Z")]);
+    updateSettings({ boardCollapsed: ["yours"] });
+    // Give columns room, so their virtualized cards render.
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    const At = () => <output aria-label="location">{useLocation().pathname}</output>;
+    render(
+      <MemoryRouter initialEntries={["/acme/app/pulls"]}>
+        <Board owner="acme" repo="app" q="" />
+        <At />
+      </MemoryRouter>,
+    );
+    const at = () => screen.getByLabelText("location").textContent;
+    expect(screen.getByRole("link", { name: "#2" }).parentElement?.textContent).toBe("Waiting on #2, #99 to merge");
+
+    fireEvent.click(screen.getByRole("link", { name: "#2" }));
+    expect(at()).toBe("/acme/app/pulls");
+    expect(screen.getByRole("button", { name: /Your PRs/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("link", { name: "Change 2" }).closest(".board-card")?.hasAttribute("data-highlight")).toBe(true);
+
+    fireEvent.click(screen.getByRole("link", { name: "#99" }));
+    expect(at()).toBe("/acme/app/pull/99");
+    updateSettings({ boardCollapsed: [] });
+    height.mockRestore();
   });
 });

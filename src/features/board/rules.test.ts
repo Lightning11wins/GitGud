@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, expect, it } from "vitest";
-import { place, waitsOf, type FactReview, type Party, type PlaceOptions, type PullFacts } from "./rules";
+import { dependenciesOf, place, waitsOf, type FactReview, type Party, type PlaceOptions, type PullFacts } from "./rules";
 
 const person = (login: string): Party => ({ login, avatarUrl: `https://avatars.githubusercontent.com/u/1?v=4&login=${login}` });
 const alice = person("alice");
@@ -32,6 +32,7 @@ function facts(over: Partial<PullFacts> = {}): PullFacts {
     draftChangedAt: null,
     lastCommitAt: "2026-11-01T10:00:00Z",
     checks: "SUCCESS",
+    failingChecks: [],
     conflicting: false,
     reviewDecision: null,
     requests: [],
@@ -48,10 +49,11 @@ function facts(over: Partial<PullFacts> = {}): PullFacts {
 const review = (author: Party, state: FactReview["state"], submittedAt: string): FactReview => ({ author, state, submittedAt });
 const thread = (opener: Party, last: Party, createdAt: string, pending = false) => ({ opener, last: { author: last, createdAt, pending } });
 const opts: PlaceOptions = { showReviewed: false, teamMembers: {} };
+const DEPENDENCY_CHECKS = ["dpulls"];
 
 /** `[login, reason]` pairs `f` waits on, as seen by `me`. */
-const waiting = (f: PullFacts, me = carol) => waitsOf(f, me).map((w) => [w.party.login, w.reason]);
-const column = (f: PullFacts, viewer: Party, o = opts) => place(f, waitsOf(f, viewer), viewer.login, o)?.column;
+const waiting = (f: PullFacts, me = carol) => waitsOf(f, me, DEPENDENCY_CHECKS).map((w) => [w.party?.login ?? null, w.reason]);
+const column = (f: PullFacts, viewer: Party, o = opts) => place(f, waitsOf(f, viewer, DEPENDENCY_CHECKS), viewer.login, o)?.column;
 
 describe("waitsOf", () => {
   it("waits on only the author of a draft", () => {
@@ -61,7 +63,7 @@ describe("waitsOf", () => {
 
   it("waits on requested reviewers, with when each was requested", () => {
     const f = facts({ requests: [{ reviewer: bob, requestedAt: "2026-11-02T00:00:00Z" }, { reviewer: team, requestedAt: null }] });
-    expect(waitsOf(f, carol)).toEqual([
+    expect(waitsOf(f, carol, DEPENDENCY_CHECKS)).toEqual([
       { party: bob, reason: "review-requested", since: "2026-11-02T00:00:00Z" },
       { party: team, reason: "review-requested", since: "2026-11-01T10:00:00Z" },
     ]);
@@ -88,7 +90,7 @@ describe("waitsOf", () => {
 
   it("counts the signed-in user's unsubmitted review as reviewing", () => {
     const f = facts({ pendingReviewAt: "2026-11-04T00:00:00Z", requests: [{ reviewer: carol, requestedAt: "2026-11-02T00:00:00Z" }] });
-    expect(waitsOf(f, carol)).toEqual([{ party: carol, reason: "reviewing", since: "2026-11-04T00:00:00Z" }]);
+    expect(waitsOf(f, carol, DEPENDENCY_CHECKS)).toEqual([{ party: carol, reason: "reviewing", since: "2026-11-04T00:00:00Z" }]);
   });
 
   it("waits on whoever didn't post last in each unresolved thread", () => {
@@ -101,7 +103,7 @@ describe("waitsOf", () => {
       ],
       latestReviews: [review(bob, "COMMENTED", "2026-11-03T00:00:00Z"), review(carol, "COMMENTED", "2026-11-05T00:00:00Z")],
     });
-    expect(waitsOf(f, carol)).toEqual([
+    expect(waitsOf(f, carol, DEPENDENCY_CHECKS)).toEqual([
       { party: alice, reason: "threads", since: "2026-11-03T00:00:00Z", count: 2 },
       { party: bob, reason: "replies", since: "2026-11-04T00:00:00Z", count: 1 },
     ]);
@@ -115,7 +117,7 @@ describe("waitsOf", () => {
   it("waits on the author after changes are requested, until they push or comment", () => {
     const requested = facts({ opinions: [review(bob, "CHANGES_REQUESTED", "2026-11-03T00:00:00Z")], latestReviews: [review(bob, "CHANGES_REQUESTED", "2026-11-03T00:00:00Z")] });
     expect(waiting(requested)).toEqual([["alice", "changes-requested"]]);
-    expect(waitsOf({ ...requested, lastCommitAt: "2026-11-04T00:00:00Z" }, carol)).toEqual([{ party: bob, reason: "re-review", since: "2026-11-04T00:00:00Z" }]);
+    expect(waitsOf({ ...requested, lastCommitAt: "2026-11-04T00:00:00Z" }, carol, DEPENDENCY_CHECKS)).toEqual([{ party: bob, reason: "re-review", since: "2026-11-04T00:00:00Z" }]);
     expect(waiting({ ...requested, authorCommentAt: "2026-11-04T00:00:00Z" })).toEqual([["bob", "re-review"]]);
   });
 
@@ -142,7 +144,7 @@ describe("waitsOf", () => {
   it("waits on every approver once nothing else blocks the merge", () => {
     const approvals = [review(bob, "APPROVED", "2026-11-03T00:00:00Z"), review(carol, "APPROVED", "2026-11-04T00:00:00Z")];
     const f = facts({ opinions: approvals, latestReviews: approvals, reviewDecision: "APPROVED" });
-    expect(waitsOf(f, carol)).toEqual([
+    expect(waitsOf(f, carol, DEPENDENCY_CHECKS)).toEqual([
       { party: bob, reason: "approved", since: "2026-11-03T00:00:00Z" },
       { party: carol, reason: "approved", since: "2026-11-04T00:00:00Z" },
     ]);
@@ -204,8 +206,8 @@ describe("place", () => {
 
   it("moves a PR someone else is reviewing to Waiting on others, unless asked to show it", () => {
     const f = facts({ requests: [{ reviewer: bob, requestedAt: "2026-11-02T00:00:00Z" }], eyes: [{ user: carol, createdAt: "2026-11-03T00:00:00Z" }] });
-    expect(place(f, waitsOf(f, bob), "bob", opts)).toEqual({ column: "waiting", since: "2026-11-02T00:00:00Z", othersReviewing: [carol] });
-    expect(place(f, waitsOf(f, bob), "bob", { ...opts, showReviewed: true })).toEqual({ column: "review", since: "2026-11-02T00:00:00Z", othersReviewing: [carol] });
+    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", opts)).toEqual({ column: "waiting", since: "2026-11-02T00:00:00Z", othersReviewing: [carol] });
+    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", { ...opts, showReviewed: true })).toEqual({ column: "review", since: "2026-11-02T00:00:00Z", othersReviewing: [carol] });
   });
 
   it("counts a team request as the viewer's when they're on the team", () => {
@@ -227,6 +229,58 @@ describe("place", () => {
       lastCommitAt: "2026-11-03T00:00:00Z",
       latestReviews: [review(bob, "COMMENTED", "2026-11-05T00:00:00Z")],
     });
-    expect(place(f, waitsOf(f, alice), "alice", opts)?.since).toBe("2026-11-03T00:00:00Z");
+    expect(place(f, waitsOf(f, alice, DEPENDENCY_CHECKS), "alice", opts)?.since).toBe("2026-11-03T00:00:00Z");
+  });
+});
+
+describe("dependencies", () => {
+  const dpulls = (title: string) => ({ name: "dpulls", title });
+  /** Bob is asked to review Alice's PR, which dpulls holds until #97 and #170 merge. */
+  const blocked = (over: Partial<PullFacts> = {}) =>
+    facts({ checks: "FAILURE", failingChecks: [dpulls("Depends on  #97 #170")], requests: [{ reviewer: bob, requestedAt: "2026-11-02T00:00:00Z" }], ...over });
+
+  it("reads same-repo and cross-repo references from a failing dependency check's title", () => {
+    expect(dependenciesOf(blocked(), DEPENDENCY_CHECKS)).toEqual([{ number: 97 }, { number: 170 }]);
+    expect(dependenciesOf(blocked({ failingChecks: [dpulls("Depends on  acme/lib#3 #5")] }), DEPENDENCY_CHECKS)).toEqual([{ repo: "acme/lib", number: 3 }, { number: 5 }]);
+  });
+
+  it("waits on the dependencies alone, in Waiting on others for the reviewer and the author", () => {
+    const f = blocked();
+    expect(waitsOf(f, carol, DEPENDENCY_CHECKS)).toEqual([{ party: null, reason: "dependencies", since: "2026-11-01T10:00:00Z", deps: [{ number: 97 }, { number: 170 }] }]);
+    expect(column(f, bob)).toBe("waiting");
+    expect(column(f, alice)).toBe("waiting");
+  });
+
+  it("keeps a dependency wait with no references, so nothing is dropped", () => {
+    expect(waiting(blocked({ failingChecks: [dpulls("Dependencies are unresolved")] }))).toEqual([[null, "dependencies"]]);
+  });
+
+  it("asks no one to re-review or merge a PR waiting on dependencies", () => {
+    const changes = review(bob, "CHANGES_REQUESTED", "2026-11-02T00:00:00Z");
+    expect(waiting(blocked({ requests: [], latestReviews: [changes], opinions: [changes], lastCommitAt: "2026-11-03T00:00:00Z" }))).toEqual([[null, "dependencies"]]);
+    const approval = review(bob, "APPROVED", "2026-11-02T00:00:00Z");
+    const approved = blocked({ requests: [], latestReviews: [approval], opinions: [approval], reviewDecision: "APPROVED" });
+    expect(waiting(approved)).toEqual([[null, "dependencies"]]);
+    expect(column(approved, bob)).toBe("waiting");
+  });
+
+  it("still waits on the author for work they can do now", () => {
+    const f = blocked({ threads: [thread(bob, bob, "2026-11-03T00:00:00Z")], latestReviews: [review(bob, "COMMENTED", "2026-11-03T00:00:00Z")] });
+    expect(waiting(f)).toEqual([
+      ["alice", "threads"],
+      [null, "dependencies"],
+    ]);
+    expect(column(f, alice)).toBe("yours");
+  });
+
+  it("waits on the author as usual when another check fails, the PR conflicts, or the checks are unknown", () => {
+    const usual = [
+      ["bob", "review-requested"],
+      ["alice", "checks-failing"],
+    ];
+    expect(waiting(blocked({ failingChecks: [dpulls("Depends on  #97"), { name: "build", title: "Build failed" }] }))).toEqual(usual);
+    expect(waiting(blocked({ failingChecks: null }))).toEqual(usual);
+    expect(waiting(blocked({ conflicting: true }))).toEqual([...usual, ["alice", "conflicts"]]);
+    expect(waiting(blocked({ failingChecks: [{ name: "ci", title: "Depends on  #97" }] }))).toEqual(usual);
   });
 });
