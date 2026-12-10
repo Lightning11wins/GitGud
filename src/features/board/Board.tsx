@@ -300,11 +300,9 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
     () => data && boardColumns(data, me, as, { showReviewed: prefs.boardShowReviewed, sort: prefs.boardSort }),
     [data, me, as, prefs.boardShowReviewed, prefs.boardSort],
   );
-  // Columns start as strips when empty (unless all are) or marked `startsCollapsed`, until the user toggles them.
-  const [chosen, setChosen] = useState<Partial<Record<Column, boolean>>>({});
-  const anyCards = !!columns && COLUMNS.some((c) => columns[c.id].length > 0);
-  const collapse = (c: (typeof COLUMNS)[number]) => chosen[c.id] ?? (!!c.startsCollapsed || (anyCards && !columns?.[c.id].length));
-  const toggle = (c: (typeof COLUMNS)[number]) => setChosen((s) => ({ ...s, [c.id]: !collapse(c) }));
+  const collapse = (c: (typeof COLUMNS)[number]) => prefs.boardCollapsed.includes(c.id);
+  const toggle = (c: (typeof COLUMNS)[number]) =>
+    updateSettings({ boardCollapsed: collapse(c) ? prefs.boardCollapsed.filter((id) => id !== c.id) : [...prefs.boardCollapsed, c.id] });
   const bodyRef = useRef<HTMLDivElement>(null);
   const top = useDocumentTop(bodyRef);
   const grid = columns ? COLUMNS.map((c) => (collapse(c) ? "minmax(var(--board-strip), max-content)" : "minmax(200px, 1fr)")).join(" ") : undefined;

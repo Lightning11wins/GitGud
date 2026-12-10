@@ -22,7 +22,7 @@ import type { ListItem } from "@/features/repo/searchList";
 import { auth } from "@/auth/token";
 import { Board, boardColumns } from "./Board";
 import type { BoardData } from "./data";
-import type { Party, PullFacts } from "./rules";
+import { COLUMNS, type Party, type PullFacts } from "./rules";
 
 const shown = vi.hoisted(() => ({ data: undefined as BoardData | undefined }));
 vi.mock("./data", async (load) => ({ ...(await load<typeof import("./data")>()), useBoard: () => ({ data: shown.data, error: null, isFetching: false }) }));
@@ -94,24 +94,27 @@ describe("boardColumns", () => {
 });
 
 describe("Board", () => {
-  it("starts empty columns and Waiting on others collapsed, and toggles any column from its title", () => {
+  it("starts with every column expanded and remembers the columns the user collapses", () => {
     auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
     shown.data = board([pull(2, alice, "2026-11-05T00:00:00Z"), pull(4, bob, "2026-11-06T00:00:00Z")]);
-    render(
-      <MemoryRouter>
-        <Board owner="acme" repo="app" q="" />
-      </MemoryRouter>,
-    );
+    const show = () =>
+      render(
+        <MemoryRouter>
+          <Board owner="acme" repo="app" q="" />
+        </MemoryRouter>,
+      );
     const expanded = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-expanded");
-    expect(expanded(/Needs your review/)).toBe("false");
-    expect(expanded(/Waiting on others/)).toBe("false");
-    expect(expanded(/Your PRs/)).toBe("true");
-    expect(screen.getByRole("button", { name: /Waiting on others/ }).textContent).toContain("1");
+    show();
+    expect(COLUMNS.map((c) => expanded(new RegExp(c.title)))).toEqual(COLUMNS.map(() => "true"));
 
-    fireEvent.click(screen.getByRole("button", { name: /Needs your review/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Your PRs/ }));
-    expect(expanded(/Needs your review/)).toBe("true");
-    expect(expanded(/Your PRs/)).toBe("false");
-    expect(screen.getAllByText("Nothing here")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /Waiting on others/ }));
+    expect(screen.getByRole("button", { name: /Waiting on others/ }).textContent).toContain("1");
+    cleanup();
+    show();
+    expect(expanded(/Waiting on others/)).toBe("false");
+    expect(JSON.parse(localStorage.getItem("gitgud-settings")!).boardCollapsed).toEqual(["waiting"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Waiting on others/ }));
+    expect(expanded(/Waiting on others/)).toBe("true");
   });
 });

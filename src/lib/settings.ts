@@ -33,12 +33,14 @@ export interface Settings {
   boardShowReviewed: boolean;
   /** PR board card order within each column, by how long each PR has waited. */
   boardSort: "longest" | "shortest";
+  /** Ids of the PR board columns the user collapsed. */
+  boardCollapsed: string[];
   /** Debug: show a "View as" picker on the PR board. */
   debugViewAs: boolean;
 }
 
 const KEY = "gitgud-settings";
-const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, boardSort: "longest", debugViewAs: false };
+const DEFAULTS: Settings = { showApiMeter: true, warmUpRateLimits: true, prefetch: true, repoTab: "all", tabSize: 4, boardShowReviewed: false, boardSort: "longest", boardCollapsed: [], debugViewAs: false };
 
 function read(): Settings {
   try {

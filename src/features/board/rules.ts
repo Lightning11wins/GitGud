@@ -171,13 +171,13 @@ export function waitsOf(f: PullFacts, me: Party): Wait[] {
 
 export type Column = "drafts" | "yours" | "review" | "reviewing" | "waiting";
 
-/** Board columns, left to right. `startsCollapsed` columns start as strips even with cards. */
-export const COLUMNS: { id: Column; title: string; needsYou: boolean; startsCollapsed?: boolean }[] = [
+/** Board columns, left to right. */
+export const COLUMNS: { id: Column; title: string; needsYou: boolean }[] = [
   { id: "drafts", title: "Your drafts", needsYou: false },
   { id: "yours", title: "Your PRs", needsYou: true },
   { id: "review", title: "Needs your review", needsYou: true },
   { id: "reviewing", title: "Your review in progress", needsYou: true },
-  { id: "waiting", title: "Waiting on others", needsYou: false, startsCollapsed: true },
+  { id: "waiting", title: "Waiting on others", needsYou: false },
 ];
 
 export interface Placement {
