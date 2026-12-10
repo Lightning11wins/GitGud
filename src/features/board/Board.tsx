@@ -41,7 +41,7 @@ export interface Card {
   placement: Placement;
 }
 
-/** The board's cards by column, longest-waiting first. */
+/** The board's cards by column, longest-waiting first, with drafts and PRs others are reviewing last. */
 export function boardColumns(data: BoardData, me: Party, viewer: string, showReviewed: boolean): Record<Column, Card[]> {
   const out = Object.fromEntries(COLUMNS.map((c) => [c.id, [] as Card[]])) as Record<Column, Card[]>;
   for (const item of data.items) {
@@ -53,7 +53,12 @@ export function boardColumns(data: BoardData, me: Party, viewer: string, showRev
     out[placement.column].push({ item, waits, placement });
   }
   for (const cards of Object.values(out)) {
-    cards.sort((a, b) => +!!a.placement.othersReviewing.length - +!!b.placement.othersReviewing.length || a.placement.since.localeCompare(b.placement.since));
+    cards.sort(
+      (a, b) =>
+        +!!a.placement.othersReviewing.length - +!!b.placement.othersReviewing.length ||
+        +!!a.item.isDraft - +!!b.item.isDraft ||
+        a.placement.since.localeCompare(b.placement.since),
+    );
   }
   return out;
 }

@@ -173,7 +173,7 @@ export type Column = "drafts" | "yours" | "review" | "reviewing" | "merge" | "wa
 
 /** Board columns, left to right. */
 export const COLUMNS: { id: Column; title: string; needsYou: boolean }[] = [
-  { id: "drafts", title: "Drafts", needsYou: false },
+  { id: "drafts", title: "Others' drafts", needsYou: false },
   { id: "yours", title: "Your PRs", needsYou: true },
   { id: "review", title: "Needs your review", needsYou: true },
   { id: "reviewing", title: "Your review in progress", needsYou: true },
@@ -206,8 +206,8 @@ export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewe
   const at = (column: Column, list: Wait[]): Placement => ({ column, since: list.reduce((a, w) => (w.since < a ? w.since : a), list[0]?.since ?? f.createdAt), othersReviewing });
   const of = (reasons: Reason[]) => mine.filter((w) => reasons.includes(w.reason));
 
-  if (f.isDraft) return at("drafts", waits);
   if (f.author?.login === viewer && mine.length) return at("yours", mine);
+  if (f.isDraft) return at("drafts", waits);
   if (of(OWN_REVIEW).length) return at("reviewing", of(OWN_REVIEW));
   const requested = of(["review-requested"]);
   if (requested.length && (showReviewed || !othersReviewing.length)) return at("review", requested);

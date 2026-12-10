@@ -1,0 +1,74 @@
+// GitGud, a fast client for GitHub issues and pull requests.
+// Copyright (C) 2026  LightSys Technology Services, Inc.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+import { describe, expect, it } from "vitest";
+import type { ListItem } from "@/features/repo/searchList";
+import { boardColumns } from "./Board";
+import type { BoardData } from "./data";
+import type { Party, PullFacts } from "./rules";
+
+const alice: Party = { login: "alice", avatarUrl: "https://avatars.githubusercontent.com/u/2" };
+const bob: Party = { login: "bob", avatarUrl: "https://avatars.githubusercontent.com/u/3" };
+
+/** An open PR opened at `createdAt` that no one has reviewed yet, so it waits on its author. */
+function pull(number: number, author: Party, createdAt: string, isDraft = false): { item: ListItem; facts: PullFacts } {
+  const item = { __typename: "PullRequest", id: `PR_${number}`, number, title: `Change ${number}`, state: "OPEN", createdAt, updatedAt: createdAt, isDraft, author } as unknown as ListItem;
+  const facts: PullFacts = {
+    author,
+    isDraft,
+    createdAt,
+    draftChangedAt: null,
+    lastCommitAt: createdAt,
+    checks: "SUCCESS",
+    conflicting: false,
+    reviewDecision: null,
+    requests: [],
+    latestReviews: [],
+    opinions: [],
+    eyes: [],
+    threads: [],
+    authorCommentAt: null,
+    pendingReviewAt: null,
+  };
+  return { item, facts };
+}
+
+function board(pulls: { item: ListItem; facts: PullFacts }[]): BoardData {
+  return {
+    items: pulls.map((p) => p.item),
+    total: pulls.length,
+    hasNextPage: false,
+    endCursor: null,
+    facts: Object.fromEntries(pulls.map((p) => [p.item.id, p.facts])),
+    threadsRead: {},
+    teams: {},
+    stamp: "",
+    loadedAt: 0,
+  };
+}
+
+describe("boardColumns", () => {
+  it("puts the viewer's drafts in Your PRs below their ready PRs, and other people's in Others' drafts", () => {
+    const data = board([
+      pull(1, alice, "2026-11-01T00:00:00Z", true),
+      pull(2, alice, "2026-11-05T00:00:00Z"),
+      pull(3, bob, "2026-11-02T00:00:00Z", true),
+    ]);
+    const cols = boardColumns(data, alice, "alice", false);
+    expect(cols.yours.map((c) => c.item.number)).toEqual([2, 1]);
+    expect(cols.drafts.map((c) => c.item.number)).toEqual([3]);
+  });
+});

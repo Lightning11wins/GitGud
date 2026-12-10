@@ -171,6 +171,7 @@ describe("place", () => {
   it("follows the lifecycle from user B's view", () => {
     let f = facts({ isDraft: true });
     expect(column(f, bob)).toBe("drafts");
+    expect(column(f, alice)).toBe("yours");
 
     // Ready for review; Greptile picks it up.
     f = { ...f, isDraft: false, draftChangedAt: "2026-11-02T00:00:00Z", eyes: [{ user: greptile, createdAt: "2026-11-02T00:01:00Z" }] };
