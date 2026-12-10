@@ -83,6 +83,14 @@ describe("boardColumns", () => {
     expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest" }).yours.map((c) => c.item.number)).toEqual([2, 3, 1]);
     expect(boardColumns(data, alice, "alice", { showReviewed: false, sort: "shortest" }).yours.map((c) => c.item.number)).toEqual([1, 3, 2]);
   });
+
+  it("keeps a PR the viewer approved but hasn't merged in Your review in progress", () => {
+    const p = pull(1, bob, "2026-11-01T00:00:00Z");
+    const approval = { author: alice, state: "APPROVED" as const, submittedAt: "2026-11-02T00:00:00Z" };
+    p.facts = { ...p.facts, latestReviews: [approval], opinions: [approval], reviewDecision: "APPROVED" };
+    const cols = boardColumns(board([p]), alice, "alice", { showReviewed: false, sort: "longest" });
+    expect(cols.reviewing.map((c) => [c.item.number, c.waits.map((w) => w.reason)])).toEqual([[1, ["approved"]]]);
+  });
 });
 
 describe("Board", () => {

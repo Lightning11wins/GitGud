@@ -169,7 +169,7 @@ export function waitsOf(f: PullFacts, me: Party): Wait[] {
   return waits;
 }
 
-export type Column = "drafts" | "yours" | "review" | "reviewing" | "merge" | "waiting";
+export type Column = "drafts" | "yours" | "review" | "reviewing" | "waiting";
 
 /** Board columns, left to right. `startsCollapsed` columns start as strips even with cards. */
 export const COLUMNS: { id: Column; title: string; needsYou: boolean; startsCollapsed?: boolean }[] = [
@@ -177,7 +177,6 @@ export const COLUMNS: { id: Column; title: string; needsYou: boolean; startsColl
   { id: "yours", title: "Your PRs", needsYou: true },
   { id: "review", title: "Needs your review", needsYou: true },
   { id: "reviewing", title: "Your review in progress", needsYou: true },
-  { id: "merge", title: "Ready to merge", needsYou: true },
   { id: "waiting", title: "Waiting on others", needsYou: false, startsCollapsed: true },
 ];
 
@@ -196,7 +195,8 @@ export interface PlaceOptions {
   teamMembers: Record<string, string[] | null>;
 }
 
-const OWN_REVIEW: Reason[] = ["reviewing", "replies", "re-review"];
+/** The viewer's unfinished reviews; an approval they haven't merged counts. */
+const OWN_REVIEW: Reason[] = ["reviewing", "replies", "re-review", "approved"];
 
 /** The column a PR with `waits` goes in on `viewer`'s board, or null when it stays off: other people's drafts aren't ready for anyone else. */
 export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewed, teamMembers }: PlaceOptions): Placement | null {
@@ -212,6 +212,5 @@ export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewe
   const requested = of(["review-requested"]);
   if (requested.length && (showReviewed || !othersReviewing.length)) return at("review", requested);
   if (requested.length) return at("waiting", waits);
-  if (of(["approved"]).length) return at("merge", of(["approved"]));
   return at("waiting", waits.filter((w) => !isViewer(w.party)));
 }

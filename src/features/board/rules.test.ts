@@ -195,10 +195,10 @@ describe("place", () => {
     expect(column(f, bob)).toBe("reviewing");
     expect(column(f, alice)).toBe("waiting");
 
-    // Bob resolves the thread and approves: he should merge it.
+    // Bob resolves the thread and approves: his review isn't done until he merges it.
     const bobApproval = review(bob, "APPROVED", "2026-11-05T00:00:00Z");
     f = { ...f, threads: [], latestReviews: [greptileReview, bobApproval], opinions: [greptileReview, bobApproval], reviewDecision: "APPROVED" };
-    expect(column(f, bob)).toBe("merge");
+    expect(column(f, bob)).toBe("reviewing");
     expect(column(f, alice)).toBe("waiting");
   });
 
