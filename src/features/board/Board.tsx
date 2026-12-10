@@ -113,7 +113,9 @@ const BoardCard = memo(function BoardCard({ card, viewer, column }: { card: Card
         {item.author && (
           <span className="board-card-author">
             <Avatar src={item.author.avatarUrl} login={item.author.login} size={16} />
-            {item.author.login === viewer ? "You" : item.author.login}
+            <span className="truncate" title={item.author.login}>
+              {item.author.login === viewer ? "You" : item.author.login}
+            </span>
           </span>
         )}
         <span className="grow" />

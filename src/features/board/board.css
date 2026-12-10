@@ -32,7 +32,7 @@
 }
 .board-cols {
   display: grid;
-  grid-template-columns: repeat(6, minmax(220px, 1fr));
+  grid-template-columns: repeat(6, minmax(200px, 1fr));
   gap: 8px;
   overflow-x: auto;
 }
@@ -80,9 +80,6 @@
   border-radius: var(--radius);
   background: var(--bg);
 }
-.board-card:hover {
-  border-color: var(--fg-subtle);
-}
 .board-card-title {
   color: var(--fg);
   font-weight: 600;
@@ -116,16 +113,18 @@
 }
 .board-wait {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 4px;
+  gap: 2px 4px;
   min-width: 0;
 }
 .board-wait .avatar {
   margin-top: 1px;
 }
 .board-wait-who {
-  flex-shrink: 0;
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .board-badge {
   gap: 4px;
