@@ -1,0 +1,33 @@
+# Publishes a GitHub Release for each pushed version tag, with a static build for deploy/apache/deploy.sh.
+# The build's base path is a placeholder that deploy.sh replaces with the site's path.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -b
+      - run: pnpm exec vitest run
+      - run: pnpm exec vite build --base=/__GITGUD_BASE__/
+      - name: Package
+        run: |
+          tar -czf gitgud.tar.gz -C dist .
+          sha256sum gitgud.tar.gz > gitgud.tar.gz.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" gitgud.tar.gz gitgud.tar.gz.sha256 --verify-tag --generate-notes
