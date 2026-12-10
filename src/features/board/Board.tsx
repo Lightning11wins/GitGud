@@ -229,7 +229,7 @@ function ViewAs({ data, me, viewAs, setViewAs }: { data: BoardData | undefined; 
   );
 }
 
-const SHOW_REVIEWED_TIP = "List PRs that need your review under Needs your review even while someone else reviews them. Otherwise they wait under Waiting on others until that review is done.";
+const SHOW_REVIEWED_TIP = 'When another review is active, the PR shows under "Needs your review", not "Waiting on others"';
 
 /** A Kanban board of a repo's open pull requests matching the user's search text `q`, by whose turn each one is. */
 export function Board({ owner, repo, q }: { owner: string; repo: string; q: string }) {
