@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GitGud Redirect",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Opens GitHub issue and pull request links from other sites in GitGud.",
   "icons": { "48": "icon.svg", "96": "icon.svg" },
   "permissions": ["declarativeNetRequestWithHostAccess"],
