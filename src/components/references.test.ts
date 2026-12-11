@@ -14,8 +14,11 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { describe, expect, it } from "vitest";
-import { parseReference } from "./references";
+import { describe, expect, it, vi } from "vitest";
+import { fetchReference, parseReference } from "./references";
+
+const gqlPartial = vi.hoisted(() => vi.fn());
+vi.mock("@/api/client", async (load) => ({ ...(await load<typeof import("@/api/client")>()), gqlPartial }));
 
 describe("parseReference", () => {
   it("reads issue and pull request paths", () => {
@@ -33,5 +36,30 @@ describe("parseReference", () => {
     expect(parseReference("/cli/cli/issues/2147483647")).toEqual({ owner: "cli", repo: "cli", number: 2147483647 });
     expect(parseReference("/cli/cli/issues/99999999999")).toBeNull();
     expect(parseReference("/cli/cli/pull/0")).toBeNull();
+  });
+});
+
+describe("fetchReference", () => {
+  it("keeps two requests in flight for a long list, and a failed one fails only its own references", async () => {
+    type Vars = Record<string, unknown>;
+    const requests: { vars: Vars; resolve: (r: { data: unknown }) => void; reject: (e: unknown) => void }[] = [];
+    gqlPartial.mockImplementation((_query: string, vars: Vars) => new Promise((resolve, reject) => requests.push({ vars, resolve, reject })));
+    const tick = () => new Promise((resolve) => setTimeout(resolve));
+    const results = Promise.allSettled(Array.from({ length: 494 }, (_, i) => fetchReference({ owner: "cli", repo: "cli", number: 1000 + i })));
+    await tick();
+    for (let answered = 0; requests.length; answered++) {
+      expect(requests).toHaveLength(answered < 8 ? 2 : 10 - answered);
+      const { vars, resolve, reject } = requests.shift()!;
+      if (answered === 2) reject(new Error("Failed to fetch https://api.github.com/graphql: 502"));
+      else {
+        const nodes = Object.keys(vars).filter((k) => k.startsWith("n"));
+        resolve({ data: Object.fromEntries(nodes.map((k) => [`i${k.slice(1)}`, { issueOrPullRequest: { __typename: "Issue", number: vars[k], title: `Issue ${vars[k]}`, url: `https://github.com/cli/cli/issues/${vars[k]}`, state: "OPEN" } }])) });
+      }
+      await tick();
+    }
+    const settled = await results;
+    expect(gqlPartial).toHaveBeenCalledTimes(10);
+    expect(settled.filter((r) => r.status === "rejected")).toHaveLength(50);
+    expect(settled.at(-1)).toMatchObject({ status: "fulfilled", value: { number: 1493 } });
   });
 });

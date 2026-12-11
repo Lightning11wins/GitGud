@@ -40,8 +40,12 @@ export function parseReference(href: string): IssueRef | null {
 /** Most references fetched in one request. */
 const BATCH_SIZE = 50;
 
+/** Most reference requests in flight at once, so a long list can't trip GitHub's secondary rate limit. */
+const MAX_REQUESTS = 2;
+let requests = 0;
+
 type Waiter = { ref: IssueRef; resolve: (r: Reference | null) => void; reject: (e: unknown) => void };
-let queue: Waiter[] = [];
+const queue: Waiter[] = [];
 
 /**
  * Loads an issue or PR's header, or null when it can't be seen. Calls made in the same
@@ -55,11 +59,17 @@ export function fetchReference(ref: IssueRef): Promise<Reference | null> {
 }
 
 function flush() {
-  const waiters = queue;
-  queue = [];
-  for (let i = 0; i < waiters.length; i += BATCH_SIZE) fetchBatch(waiters.slice(i, i + BATCH_SIZE));
+  while (requests < MAX_REQUESTS && queue.length) void fetchQueued();
 }
 
+/** Fetches queued references a batch at a time until none are left. */
+async function fetchQueued() {
+  requests++;
+  while (queue.length) await fetchBatch(queue.splice(0, BATCH_SIZE));
+  requests--;
+}
+
+/** Settles every waiter; never rejects. */
 async function fetchBatch(waiters: Waiter[]) {
   const params = waiters.map((_, i) => `$o${i}: String!, $r${i}: String!, $n${i}: Int!`).join(", ");
   const parts = waiters.map(
