@@ -57,8 +57,7 @@ export function UsageBreakdown() {
   const shown = expanded ? ops : ops.slice(0, TOP);
 
   return (
-    <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-      <h3 style={{ marginTop: 0 }}>Usage breakdown</h3>
+    <>
       <div className="row" style={{ gap: 16, marginBottom: 12 }}>
         {(
           [
@@ -110,7 +109,7 @@ export function UsageBreakdown() {
           {expanded ? "Show fewer" : `Show ${ops.length - TOP} more ${ops.length - TOP === 1 ? "operation" : "operations"}`}
         </button>
       )}
-    </section>
+    </>
   );
 }
 

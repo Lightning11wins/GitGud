@@ -1,0 +1,75 @@
+/*
+ * GitGud, a fast client for GitHub issues and pull requests.
+ * Copyright (C) 2026  LightSys Technology Services, Inc.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.settings-section {
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.settings-section > h3 {
+  margin: 0 0 4px;
+}
+/* A setting: its name, then its controls and help. */
+.settings-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-muted);
+}
+.settings-section > h3 + .settings-row {
+  border-top: none;
+}
+.settings-row:last-child {
+  padding-bottom: 0;
+}
+.settings-label {
+  font-weight: 600;
+}
+.settings-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.settings-control > p {
+  margin: 0;
+}
+/* Keeps a wrapped option's first line level with the setting's name. */
+.settings-control > label.row {
+  align-items: baseline;
+}
+.settings-control > label.row > [role="img"] {
+  align-self: center;
+}
+.settings-section > details {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-muted);
+}
+.settings-section > details > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-section > details[open] > summary {
+  margin-bottom: 12px;
+}
+@media (max-width: 600px) {
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

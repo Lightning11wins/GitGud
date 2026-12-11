@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { QuestionIcon } from "@primer/octicons-react";
 import { apiStats } from "@/api/rateLimit";
@@ -27,6 +27,7 @@ import { useTitle } from "@/lib/useTitle";
 import { ApiUsageBars } from "./ApiUsageBars";
 import { UsageBreakdown } from "./UsageBreakdown";
 import { tooltip } from "@/lib/tooltip";
+import "./settings.css";
 
 const REPO_TABS: { value: RepoTab; label: string }[] = [
   { value: "all", label: "All" },
@@ -58,134 +59,160 @@ export function Settings() {
   return (
     <div style={{ maxWidth: 720 }}>
       <h2>Settings</h2>
-      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Theme</h3>
-        <div className="row" style={{ gap: 16 }}>
-          {(["system", "light", "dark"] as ThemePref[]).map((t) => (
-            <label key={t} className="row" style={{ gap: 6 }}>
-              <input type="radio" name="theme" checked={theme === t} onChange={() => setTheme(t)} />
-              {t[0].toUpperCase() + t.slice(1)}
-            </label>
-          ))}
-        </div>
-      </section>
-      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Default repository tab</h3>
-        <div className="row" style={{ gap: 16 }}>
-          {REPO_TABS.map((t) => (
-            <label key={t.value} className="row" style={{ gap: 6 }}>
-              <input type="radio" name="repo-tab" checked={prefs.repoTab === t.value} onChange={() => updateSettings({ repoTab: t.value })} />
-              {t.label}
-            </label>
-          ))}
-        </div>
-      </section>
-      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Tab size</h3>
-        <label className="row" style={{ gap: 6 }}>
-          <select className="input" value={prefs.tabSize} onChange={(e) => updateSettings({ tabSize: Number(e.target.value) })}>
-            {TAB_SIZES.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
+      <section className="box settings-section">
+        <h3>General</h3>
+        <Field label="Theme">
+          <div className="row" style={{ gap: 16 }}>
+            {(["system", "light", "dark"] as ThemePref[]).map((t) => (
+              <label key={t} className="row" style={{ gap: 6 }}>
+                <input type="radio" name="theme" checked={theme === t} onChange={() => setTheme(t)} />
+                {t[0].toUpperCase() + t.slice(1)}
+              </label>
             ))}
-          </select>
-          <span>
-            spaces per tab in code. A repository's <code>.editorconfig</code> or a <code>?ts=</code> URL parameter overrides it in diffs.
-          </span>
-        </label>
+          </div>
+        </Field>
+        <Field label="Repositories open to">
+          <div className="row" style={{ gap: 16 }}>
+            {REPO_TABS.map((t) => (
+              <label key={t.value} className="row" style={{ gap: 6 }}>
+                <input type="radio" name="repo-tab" checked={prefs.repoTab === t.value} onChange={() => updateSettings({ repoTab: t.value })} />
+                {t.label}
+              </label>
+            ))}
+          </div>
+        </Field>
+        <Field label="Tab size">
+          <label className="row" style={{ gap: 6 }}>
+            <select className="input" value={prefs.tabSize} onChange={(e) => updateSettings({ tabSize: Number(e.target.value) })}>
+              {TAB_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            spaces per tab in code
+          </label>
+          <p className="muted">
+            A repository's <code>.editorconfig</code> or a <code>?ts=</code> URL parameter overrides it in diffs.
+          </p>
+        </Field>
+        <Field label="Dependency checks">
+          <input
+            className="input"
+            aria-label="Dependency checks"
+            style={{ width: "100%" }}
+            defaultValue={prefs.boardDependencyChecks.join(", ")}
+            onChange={(e) => updateSettings({ boardDependencyChecks: e.target.value.split(",").map((n) => n.trim()).filter(Boolean) })}
+          />
+          <p className="muted">
+            Names of checks, separated by commas, that fail only while a pull request depends on others that haven't merged, like <code>dpulls</code>. On pull
+            request boards, a pull request failing only these checks waits on the pull requests their titles list.
+          </p>
+        </Field>
       </section>
-      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Dependency checks</h3>
-        <input
-          className="input"
-          aria-label="Dependency checks"
-          defaultValue={prefs.boardDependencyChecks.join(", ")}
-          onChange={(e) => updateSettings({ boardDependencyChecks: e.target.value.split(",").map((n) => n.trim()).filter(Boolean) })}
-        />
-        <p className="muted" style={{ marginBottom: 0 }}>
-          Names of checks, separated by commas, that fail only while a pull request depends on others that haven't merged, like <code>dpulls</code>. On pull request
-          boards, a pull request failing only these checks waits on the pull requests their titles list.
-        </p>
-      </section>
-      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Cache</h3>
-        <p>
-          Storage used: <strong>{usage === undefined ? "unknown" : `${(usage / 1024 / 1024).toFixed(1)} MB`}</strong>
-          {" · "}
-          Persistent: <strong>{persisted === undefined ? "unknown" : persisted ? "yes" : "no"}</strong>
-        </p>
-        <div className="row">
-          <button
-            className="btn"
-            onClick={async () => {
-              await clearCache();
-              qc.invalidateQueries();
-              refresh();
-            }}
-          >
-            Clear cache
-          </button>
-          {!persisted && (
-            <button className="btn" onClick={() => navigator.storage?.persist?.().then(() => refresh())}>
-              Request persistent storage
-            </button>
-          )}
-        </div>
-      </section>
-      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>API usage</h3>
+      <section className="box settings-section">
+        <h3>API usage</h3>
         <p className="muted">
           Requests this session: {apiStats.total} ({apiStats.graphql} GraphQL, {apiStats.rest} REST)
         </p>
         <ApiUsageBars />
-        <label className="row" style={{ gap: 6, marginBottom: 8 }}>
-          <input type="checkbox" checked={prefs.showApiMeter} onChange={(e) => updateSettings({ showApiMeter: e.target.checked })} />
-          Always show usage meter.
-        </label>
-        <label className="row" style={{ gap: 6 }}>
-          <input type="checkbox" checked={!prefs.warmUpRateLimits} onChange={(e) => updateSettings({ warmUpRateLimits: !e.target.checked })} />
-          Disable prewarming.
-          <span className="muted" role="img" style={{ display: "inline-flex" }} {...tooltip(WARM_UP_TIP, "label")}>
-            <QuestionIcon size={14} />
+        <Field label="Options">
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={prefs.showApiMeter} onChange={(e) => updateSettings({ showApiMeter: e.target.checked })} />
+            Always show usage meter.
+          </label>
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={!prefs.warmUpRateLimits} onChange={(e) => updateSettings({ warmUpRateLimits: !e.target.checked })} />
+            Disable prewarming.
+            <span className="muted" role="img" style={{ display: "inline-flex" }} {...tooltip(WARM_UP_TIP, "label")}>
+              <QuestionIcon size={14} />
+            </span>
+          </label>
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={!prefs.prefetch} onChange={(e) => updateSettings({ prefetch: !e.target.checked })} />
+            Disable prefetching.
+            <span className="muted" role="img" style={{ display: "inline-flex" }} {...tooltip(PREFETCH_TIP, "label")}>
+              <QuestionIcon size={14} />
+            </span>
+          </label>
+        </Field>
+        <details>
+          <summary>Usage breakdown</summary>
+          <UsageBreakdown />
+        </details>
+      </section>
+      <section className="box settings-section">
+        <h3>Storage</h3>
+        <Field label="Cache">
+          <p>
+            Storage used: <strong>{usage === undefined ? "unknown" : `${(usage / 1024 / 1024).toFixed(1)} MB`}</strong>
+            {" · "}
+            Persistent: <strong>{persisted === undefined ? "unknown" : persisted ? "yes" : "no"}</strong>
+          </p>
+          <div className="row">
+            <button
+              className="btn"
+              onClick={async () => {
+                await clearCache();
+                qc.invalidateQueries();
+                refresh();
+              }}
+            >
+              Clear cache
+            </button>
+            {!persisted && (
+              <button className="btn" onClick={() => navigator.storage?.persist?.().then(() => refresh())}>
+                Request persistent storage
+              </button>
+            )}
+          </div>
+        </Field>
+      </section>
+      <section className="box settings-section">
+        <h3>Account</h3>
+        <Field label="Signed in as">
+          <strong>{viewer?.login}</strong>
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={eraseData} onChange={(e) => setEraseData(e.target.checked)} />
+            Erase cached data, drafts, and API usage from this browser.
+          </label>
+          <button className="btn danger" onClick={() => signOut({ eraseData })}>
+            Sign out
+          </button>
+        </Field>
+      </section>
+      <section className="box settings-section">
+        <h3>Debug</h3>
+        <Field label="Version">
+          <span>
+            <a href={`https://github.com/Lightning11wins/gitgud/commit/${__GITGUD_COMMIT__.sha}`} target="_blank" rel="noopener noreferrer">
+              <code>{__GITGUD_COMMIT__.sha.slice(0, 7)}</code>
+            </a>
+            , committed <time dateTime={__GITGUD_COMMIT__.date}>{new Date(__GITGUD_COMMIT__.date).toLocaleString()}</time>
           </span>
-        </label>
-        <label className="row" style={{ gap: 6, marginTop: 8 }}>
-          <input type="checkbox" checked={!prefs.prefetch} onChange={(e) => updateSettings({ prefetch: !e.target.checked })} />
-          Disable prefetching.
-          <span className="muted" role="img" style={{ display: "inline-flex" }} {...tooltip(PREFETCH_TIP, "label")}>
-            <QuestionIcon size={14} />
-          </span>
-        </label>
+        </Field>
+        <Field label="View as">
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={prefs.debugViewAs} onChange={(e) => updateSettings({ debugViewAs: e.target.checked })} />
+            Show a "View as" picker on pull request boards, to see a board as another user would.
+          </label>
+        </Field>
       </section>
-      <UsageBreakdown />
-      <section className="box" style={{ padding: 16, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Debug</h3>
-        <p>
-          Version:{" "}
-          <a href={`https://github.com/Lightning11wins/gitgud/commit/${__GITGUD_COMMIT__.sha}`} target="_blank" rel="noopener noreferrer">
-            <code>{__GITGUD_COMMIT__.sha.slice(0, 7)}</code>
-          </a>
-          , committed <time dateTime={__GITGUD_COMMIT__.date}>{new Date(__GITGUD_COMMIT__.date).toLocaleString()}</time>
-        </p>
-        <label className="row" style={{ gap: 6 }}>
-          <input type="checkbox" checked={prefs.debugViewAs} onChange={(e) => updateSettings({ debugViewAs: e.target.checked })} />
-          Show a "View as" picker on pull request boards, to see a board as another user would.
-        </label>
-      </section>
-      <section className="box" style={{ padding: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Account</h3>
-        <p>
-          Signed in as <strong>{viewer?.login}</strong>.
-        </p>
-        <label className="row" style={{ gap: 6, marginBottom: 8 }}>
-          <input type="checkbox" checked={eraseData} onChange={(e) => setEraseData(e.target.checked)} />
-          Erase cached data, drafts, and API usage from this browser.
-        </label>
-        <button className="btn danger" onClick={() => signOut({ eraseData })}>
-          Sign out
-        </button>
-      </section>
+    </div>
+  );
+}
+
+/** One setting: its name beside its controls. */
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="settings-row">
+      <div id={id} className="settings-label">
+        {label}
+      </div>
+      <div className="settings-control" role="group" aria-labelledby={id}>
+        {children}
+      </div>
     </div>
   );
 }
