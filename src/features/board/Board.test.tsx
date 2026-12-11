@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListItem } from "@/features/repo/searchList";
 import { auth } from "@/auth/token";
 import { updateSettings } from "@/lib/settings";
-import { Board, boardColumns } from "./Board";
+import { Board, boardColumns, countWaitingOnYou } from "./Board";
 import type { BoardData } from "./data";
 import { COLUMNS, type Party, type PullFacts } from "./rules";
 
@@ -92,6 +92,21 @@ describe("boardColumns", () => {
     p.facts = { ...p.facts, latestReviews: [approval], opinions: [approval], reviewDecision: "APPROVED" };
     const cols = boardColumns(board([p]), alice, "alice", { showReviewed: false, sort: "longest", dependencyChecks: [] });
     expect(cols.reviewing.map((c) => [c.item.number, c.waits.map((w) => w.reason)])).toEqual([[1, ["approved"]]]);
+  });
+});
+
+describe("countWaitingOnYou", () => {
+  it("counts PRs in Your PRs, Needs your review, and Your review in progress, but not drafts or ones waiting on others", () => {
+    const own = pull(1, alice, "2026-11-01T00:00:00Z");
+    const asked = pull(2, bob, "2026-11-01T00:00:00Z");
+    asked.facts = { ...asked.facts, requests: [{ reviewer: alice, requestedAt: null }] };
+    const approved = pull(3, bob, "2026-11-01T00:00:00Z");
+    const approval = { author: alice, state: "APPROVED" as const, submittedAt: "2026-11-02T00:00:00Z" };
+    approved.facts = { ...approved.facts, latestReviews: [approval], opinions: [approval], reviewDecision: "APPROVED" };
+    const draft = pull(4, alice, "2026-11-01T00:00:00Z", true);
+    const others = pull(5, bob, "2026-11-01T00:00:00Z");
+    const cols = boardColumns(board([own, asked, approved, draft, others]), alice, "alice", { showReviewed: false, sort: "longest", dependencyChecks: [] });
+    expect(countWaitingOnYou(cols)).toBe(3);
   });
 });
 

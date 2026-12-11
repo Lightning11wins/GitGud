@@ -421,3 +421,8 @@ export function boardQuery(owner: string, repo: string, q: string) {
 export function useBoard(owner: string, repo: string, q: string) {
   return useQuery(boardQuery(owner, repo, q));
 }
+
+/** Like `useBoard`, but never loads: it shows only what an open board loaded or the cache kept. */
+export function useCachedBoard(owner: string, repo: string, q: string) {
+  return useQuery({ ...boardQuery(owner, repo, q), enabled: false });
+}

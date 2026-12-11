@@ -31,7 +31,7 @@ import { tooltip } from "@/lib/tooltip";
 import { useDocumentTop } from "@/lib/useDocumentTop";
 import { itemPath } from "@/features/repo/ListRow";
 import type { ListItem } from "@/features/repo/searchList";
-import { useBoard, type BoardData } from "./data";
+import { useBoard, useCachedBoard, type BoardData } from "./data";
 import { COLUMNS, place, waitsOf, type Column, type Dependency, type Party, type Placement, type Reason, type Wait } from "./rules";
 import "./board.css";
 
@@ -65,6 +65,23 @@ export function boardColumns(data: BoardData, me: Party, viewer: string, { showR
     cards.sort((a, b) => +!!a.placement.othersReviewing.length - +!!b.placement.othersReviewing.length || dir * a.placement.since.localeCompare(b.placement.since));
   }
   return out;
+}
+
+/** How many PRs wait on the viewer: the cards in columns that need them. */
+export function countWaitingOnYou(columns: Record<Column, Card[]>): number {
+  return COLUMNS.reduce((n, c) => n + (c.needsYou ? columns[c.id].length : 0), 0);
+}
+
+/** How many PRs on the signed-in user's board for `q` wait on them, or null until the board has loaded once. */
+export function useWaitingOnYou(owner: string, repo: string, q: string): number | null {
+  const { data } = useCachedBoard(owner, repo, q);
+  const { viewer } = useStore(auth);
+  const prefs = useStore(settings);
+  return useMemo(() => {
+    if (!data || !viewer) return null;
+    const me: Party = { login: viewer.login, avatarUrl: viewer.avatarUrl };
+    return countWaitingOnYou(boardColumns(data, me, me.login, { showReviewed: prefs.boardShowReviewed, sort: prefs.boardSort, dependencyChecks: prefs.boardDependencyChecks }));
+  }, [data, viewer, prefs.boardShowReviewed, prefs.boardSort, prefs.boardDependencyChecks]);
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

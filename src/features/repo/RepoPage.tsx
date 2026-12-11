@@ -24,7 +24,7 @@ import { intentHandlers, registerPathPrefetcher, speculate } from "@/api/prefetc
 import { queryClient } from "@/api/queryClient";
 import { keys } from "@/api/keys";
 import { ErrorBanner } from "@/components/ErrorBanner";
-import { Board } from "@/features/board/Board";
+import { Board, useWaitingOnYou } from "@/features/board/Board";
 import { Spinner } from "@/components/Spinner";
 import { FilterInput } from "./FilterInput";
 import { DEFAULT_SORT, ListFilters } from "./ListFilters";
@@ -46,7 +46,7 @@ interface Tab {
   icon: ReactNode;
   kind: Kind;
   view: View;
-  /** Open items: `undefined` while loading, `null` for a tab without a count. */
+  /** Its counter: `undefined` while loading, `null` for none. */
   count: number | undefined | null;
   hint?: string;
 }
@@ -171,6 +171,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
     { family: keys.repoLists(owner, repo), searchOf: listSearch },
   ];
   const list = useSearchList(listQueryKey, search, standIns, view === "list");
+  const waitingOnYou = useWaitingOnYou(owner, repo, q);
 
   const c = counts.data;
   // Counts kept from the previous search belong to a different query.
@@ -182,7 +183,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
     { to: `/${slug}${tabQuery}`, label: "All", icon: null, kind: undefined, view: "list", count: n && n.iOpen + n.pOpen },
     { to: `/${slug}/issues${tabQuery}`, label: "Issues", icon: <IssueOpenedIcon size={16} />, kind: "issue", view: "list", count: n?.iOpen },
     { to: `/${slug}/pulls${tabQuery}`, label: "Pull requests", icon: <GitPullRequestIcon size={16} />, kind: "pr", view: "list", count: n?.pOpen },
-    { to: `/${slug}/pulls${pageQuery(q, "board")}`, label: "Board", icon: <ProjectIcon size={16} />, kind: "pr", view: "board", count: null, hint: "Open pull requests by whose turn it is" },
+    { to: `/${slug}/pulls${pageQuery(q, "board")}`, label: "Board", icon: <ProjectIcon size={16} />, kind: "pr", view: "board", count: waitingOnYou, hint: `Open pull requests by whose turn it is${waitingOnYou === null ? "" : `; ${waitingOnYou.toLocaleString()} waiting on you`}` },
   ];
 
   return (
