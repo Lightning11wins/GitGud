@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 import { narrowList } from "./localSearch";
-import type { ListData, ListItem } from "./searchList";
+import { buildSearch, type ListData, type ListItem } from "./searchList";
 
 const SOURCE = "repo:acme/app is:open (is:issue OR is:pr) sort:updated-desc";
 
@@ -69,6 +69,12 @@ describe("narrowList", () => {
     expect(search("assignee:mona")).toEqual(["b"]);
     expect(search("no:assignee is:issue")).toEqual(["d"]);
     expect(search("is:draft")).toEqual(["c"]);
+  });
+
+  it("narrows by the forms buildSearch sends for draft and merged", () => {
+    const search = (q: string) => ids(narrowList(list(rows, false), SOURCE, buildSearch(`is:open ${q}`, { repo: "acme/app", defaultSort: "updated-desc" })));
+    expect(search("-is:draft")).toEqual(["a", "b", "d"]);
+    expect(search("is:merged")).toEqual([]);
   });
 
   it("gives nothing for what rows can't answer", () => {

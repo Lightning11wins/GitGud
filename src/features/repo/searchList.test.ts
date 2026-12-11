@@ -171,6 +171,13 @@ describe("state", () => {
     );
   });
 
+  it("sends pull-request-only is: qualifiers in forms that keep pull requests out of issue lists", () => {
+    const issues = { repo: "cli/cli", kind: "issue", defaultSort: "created-desc" } as const;
+    expect(buildSearch("-is:draft label:bug", issues)).toBe("repo:cli/cli -draft:true label:bug is:issue sort:created-desc");
+    expect(buildSearch("is:Merged OR -is:draft", issues)).toBe("repo:cli/cli (merged:>=1970-01-01 OR -draft:true) is:issue sort:created-desc");
+    expect(buildSearch("is:drafty label:is:draft", issues)).toBe("repo:cli/cli is:drafty label:is:draft is:issue sort:created-desc");
+  });
+
   it("keeps state: queries consistent between the mixed list and a kind's list", () => {
     const q = "state:open label:enhancement";
     expect(buildSearch(q, { repo: "cli/cli", defaultSort: "created-desc" })).toBe("repo:cli/cli state:open label:enhancement (is:issue OR is:pr) sort:created-desc");

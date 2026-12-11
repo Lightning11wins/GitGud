@@ -36,6 +36,14 @@ const closed: Filter = (i) => i.state !== "OPEN";
 const issue: Filter = (i) => i.__typename === "Issue";
 const pull: Filter = (i) => i.__typename === "PullRequest";
 const draft: Filter = (i) => !!i.isDraft;
+const merged: Filter = (i) => i.state === "MERGED";
+
+/**
+ * Pull-request-only `is:` qualifiers and the forms `searchGroup` sends instead. Given the `is:` form,
+ * GitHub search adds pull requests to `is:issue` results: `is:issue -is:draft` also lists every PR
+ * that isn't a draft. `is:queued` has the same problem but no other form.
+ */
+export const PULL_STATE_FORMS: Record<string, string> = { "is:draft": "draft:true", "is:merged": "merged:>=1970-01-01" };
 
 /** Qualifiers with fixed values, as GitHub matches them. */
 const FIXED = new Map<string, Filter>(Object.entries({
@@ -43,7 +51,7 @@ const FIXED = new Map<string, Filter>(Object.entries({
   "state:open": open,
   "is:closed": closed,
   "state:closed": closed,
-  "is:merged": (i) => i.state === "MERGED",
+  "is:merged": merged,
   "is:issue": issue,
   "type:issue": issue,
   "is:pr": pull,
@@ -54,6 +62,7 @@ const FIXED = new Map<string, Filter>(Object.entries({
   "no:label": (i) => !i.labels.nodes.length,
   "no:assignee": (i) => !i.assignees.nodes.length,
 } satisfies Record<string, Filter>));
+for (const [token, form] of Object.entries(PULL_STATE_FORMS)) FIXED.set(form, FIXED.get(token)!);
 
 /** Qualifiers naming people or labels: the names a row has for each. */
 const NAMED = new Map<string, (i: ListItem) => (string | undefined)[]>(Object.entries({

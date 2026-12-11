@@ -21,7 +21,7 @@ import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { ISSUE_HEADER_FIELDS, PULL_HEADER_FIELDS, SUBJECT_HEADER_FIELDS, type SubjectHeader } from "@/api/types";
 import { persistedData, queryClient } from "@/api/queryClient";
-import { labelNames, narrowList } from "./localSearch";
+import { labelNames, narrowList, PULL_STATE_FORMS } from "./localSearch";
 import { warmRows } from "./warmRows";
 
 /** A search result row: the shared header plus what only lists show. */
@@ -407,10 +407,15 @@ export function buildSearch(q: string, { repo, kind, defaultSort }: SearchScope)
 }
 
 /**
- * The user's search text as one term of a larger search. Text that joins terms with OR is
- * parenthesized, so the OR can't take the other terms with it; its `sort:` stays outside.
+ * The user's search text as one term of a larger search, with qualifiers GitHub mishandles in their
+ * `PULL_STATE_FORMS`. Text that joins terms with OR is parenthesized, so the OR can't take the other
+ * terms with it; its `sort:` stays outside.
  */
-export function searchGroup(q: string): string {
+export function searchGroup(text: string): string {
+  const q = text.replace(/(^|[\s(])(-?)(is:\w+)(?=[\s)]|$)/gi, (m, start: string, not: string, token: string) => {
+    const form = PULL_STATE_FORMS[token.toLowerCase()];
+    return form ? start + not + form : m;
+  });
   if (!/(^|[\s)])OR(?=[\s(]|$)/i.test(q)) return q.trim();
   const sort = /(?:^|\s)(sort:\S+)/i.exec(q)?.[1];
   return [`(${stripToken(q, SORT_TOKEN)})`, sort].filter(Boolean).join(" ");
