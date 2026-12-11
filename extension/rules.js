@@ -32,19 +32,19 @@ export const REDIRECT_RULE_ID = 1;
 export const RESERVED_RULE_ID = 2;
 
 /**
- * Rules that send top-level github.com navigations to the same page on `origin` (e.g.
- * `https://gitgud.example:4483`), except navigations started from github.com or GitGud.
+ * Rules that send top-level github.com navigations to the same page under GitGud's `baseUrl` (e.g.
+ * `https://gitgud.example:4483` or `https://www.example.org/projects/gitgud`), except navigations started from github.com or GitGud.
  */
-export function buildRules(origin) {
+export function buildRules(baseUrl) {
   const condition = {
     resourceTypes: ["main_frame"],
-    excludedInitiatorDomains: ["github.com", new URL(origin).hostname],
+    excludedInitiatorDomains: ["github.com", new URL(baseUrl).hostname],
   };
   return [
     {
       id: REDIRECT_RULE_ID,
       priority: 1,
-      action: { type: "redirect", redirect: { regexSubstitution: origin + "\\1" } },
+      action: { type: "redirect", redirect: { regexSubstitution: baseUrl + "\\1" } },
       condition: { ...condition, regexFilter: GITHUB_PAGE },
     },
     {
@@ -56,18 +56,21 @@ export function buildRules(origin) {
   ];
 }
 
-/** The GitGud origin from a saved redirect rule, or null when none is saved. */
-export function originFromRules(rules) {
+/** The GitGud base URL from a saved redirect rule, or null when none is saved. */
+export function baseUrlFromRules(rules) {
   const rule = rules.find((r) => r.id === REDIRECT_RULE_ID);
   return rule ? rule.action.redirect.regexSubstitution.replace(/\\1$/, "") : null;
 }
 
-/** The origin of a GitGud URL typed by the user, or null when it isn't an http(s) URL or is GitHub's, which would redirect to itself. */
-export function parseOrigin(input) {
+/**
+ * The base URL of a GitGud URL typed by the user: its origin and path without a trailing slash. Null when it isn't an
+ * http(s) URL or is GitHub's, which would redirect to itself. The URL parser turns `\` into `/`, so `regexSubstitution` sees no escapes.
+ */
+export function parseBaseUrl(input) {
   try {
     const url = new URL(input.trim());
     if (/(^|\.)github\.com\.?$/.test(url.hostname)) return null;
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin + url.pathname.replace(/\/+$/, "") : null;
   } catch {
     return null;
   }

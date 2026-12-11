@@ -2,7 +2,7 @@
 
 A Firefox extension that opens GitHub issue, pull request, and compare links in GitGud. Links clicked on github.com or in GitGud stay on GitHub, as do pages GitGud doesn't show, like code and Actions.
 
-After installing, open the extension's preferences in `about:addons` and enter your GitGud URL. It's saved in the redirect rule, not in this code.
+After installing, open the extension's preferences in `about:addons` and enter your GitGud URL: its home page's address, like `https://www.example.org/projects/gitgud/`. It's saved in the redirect rule, not in this code.
 
 ## Build and sign
 

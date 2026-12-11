@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildRules, originFromRules, parseOrigin, RESERVED_OWNERS as EXTENSION_RESERVED } from "../../extension/rules.js";
+import { baseUrlFromRules, buildRules, GITHUB_PAGE, parseBaseUrl, RESERVED_OWNERS as EXTENSION_RESERVED } from "../../extension/rules.js";
 import { RESERVED_OWNERS, toAppPath } from "./githubUrl";
 import { updateSettings } from "./settings";
 
@@ -24,9 +24,9 @@ vi.stubGlobal("location", { origin: "http://localhost" });
 const ORIGIN = "https://gitgud.example:4483";
 
 /** Applies the rules like Firefox does for a top-level navigation, returning the redirect target or null. */
-function redirect(url: string, initiator?: string): string | null {
+function redirect(url: string, initiator?: string, baseUrl = ORIGIN): string | null {
   let best: { priority: number; target: string | null } | null = null;
-  for (const rule of buildRules(ORIGIN)) {
+  for (const rule of buildRules(baseUrl)) {
     const { condition, action } = rule;
     const host = initiator && new URL(initiator).hostname;
     if (host && condition.excludedInitiatorDomains.some((d) => host === d || host.endsWith("." + d))) continue;
@@ -94,15 +94,38 @@ describe("extension rules", () => {
     expect(new Set(EXTENSION_RESERVED)).toEqual(RESERVED_OWNERS);
   });
 
-  it("round-trips the saved origin", () => {
-    expect(originFromRules(buildRules(ORIGIN))).toBe(ORIGIN);
-    expect(originFromRules([])).toBeNull();
-    expect(parseOrigin(" https://gitgud.example:4483/cli/cli ")).toBe(ORIGIN);
-    expect(parseOrigin("javascript:alert(1)")).toBeNull();
-    expect(parseOrigin("gitgud.example")).toBeNull();
+  it("redirects to GitGud served under a folder", () => {
+    const base = parseBaseUrl("https://www.example.org/projects/gitgud/?tab=issues#top")!;
+    expect(base).toBe("https://www.example.org/projects/gitgud");
+    expect(redirect("https://github.com/cli/cli/issues/12", "https://mail.google.com/", base)).toBe("https://www.example.org/projects/gitgud/cli/cli/issues/12");
+    expect(redirect(SUPPORTED[4], "https://www.example.org/projects/gitgud/cli/cli", base)).toBeNull();
   });
 
-  it("refuses GitHub as the GitGud origin, which would redirect to itself", () => {
-    for (const input of ["https://github.com", "http://github.com/cli/cli", "https://www.github.com", "https://GitHub.com."]) expect(parseOrigin(input), input).toBeNull();
+  it("round-trips the saved base URL", () => {
+    expect(baseUrlFromRules(buildRules(ORIGIN))).toBe(ORIGIN);
+    expect(baseUrlFromRules(buildRules("https://www.example.org/projects/gitgud"))).toBe("https://www.example.org/projects/gitgud");
+    expect(baseUrlFromRules([])).toBeNull();
+    expect(parseBaseUrl(" https://gitgud.example:4483/ ")).toBe(ORIGIN);
+    expect(parseBaseUrl("https://gitgud.example:4483")).toBe(ORIGIN);
+    expect(parseBaseUrl("javascript:alert(1)")).toBeNull();
+    expect(parseBaseUrl("gitgud.example")).toBeNull();
+  });
+
+  it("reads rules saved with only an origin", () => {
+    const saved = {
+      id: 1,
+      priority: 1,
+      action: { type: "redirect" as const, redirect: { regexSubstitution: "https://gitgud.example:4483\\1" } },
+      condition: { resourceTypes: ["main_frame"], excludedInitiatorDomains: ["github.com", "gitgud.example"], regexFilter: GITHUB_PAGE },
+    };
+    expect(baseUrlFromRules([saved])).toBe(ORIGIN);
+  });
+
+  it("keeps backslashes out of the substitution, where they're escapes", () => {
+    expect(parseBaseUrl("https://www.example.org/projects\\1\\gitgud\\")).toBe("https://www.example.org/projects/1/gitgud");
+  });
+
+  it("refuses GitHub as the GitGud base URL, which would redirect to itself", () => {
+    for (const input of ["https://github.com", "http://github.com/cli/cli", "https://www.github.com", "https://GitHub.com."]) expect(parseBaseUrl(input), input).toBeNull();
   });
 });

@@ -26,6 +26,6 @@ export interface Rule {
   condition: { resourceTypes: string[]; excludedInitiatorDomains: string[]; regexFilter: string };
 }
 
-export function buildRules(origin: string): Rule[];
-export function originFromRules(rules: Rule[]): string | null;
-export function parseOrigin(input: string): string | null;
+export function buildRules(baseUrl: string): Rule[];
+export function baseUrlFromRules(rules: Rule[]): string | null;
+export function parseBaseUrl(input: string): string | null;
