@@ -66,12 +66,16 @@ const BOARD_FIELDS = `
   recentComments: comments(last: 10) { nodes { author { login } createdAt } }
 `;
 
-export const BOARD_QUERY = gqlQuery("BoardList", "$q: String!, $first: Int!, $after: String", `
+export const BOARD_IDS_QUERY = gqlQuery("BoardIds", "$q: String!, $first: Int!, $after: String", `
   search(type: ISSUE_ADVANCED, query: $q, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { ${PULL_ROW_FIELDS} ${BOARD_FIELDS} } }
+    nodes { ... on PullRequest { id } }
   }
+`);
+
+export const BOARD_PULLS_QUERY = gqlQuery("BoardPulls", "$ids: [ID!]!", `
+  nodes(ids: $ids) { ... on PullRequest { ${PULL_ROW_FIELDS} ${BOARD_FIELDS} } }
 `);
 
 export const BOARD_STAMP_QUERY = gqlQuery("BoardStamp", "$q: String!", `
@@ -115,8 +119,12 @@ type RawThread = {
   latest: { nodes: { author: RawActor; createdAt: string; state: "PENDING" | "SUBMITTED" }[] };
 };
 
-/** Board searches page by the most this many. */
+/** Board searches page by the most this many PR ids. */
 const PAGE = 100;
+/** PRs whose board fields load in one request. GitHub times out requests that read many more. */
+const PULL_BATCH = 25;
+/** Board field requests running at once. */
+const PULL_CONCURRENCY = 3;
 /** Cached thread facts are reread this often even when their PR's `updatedAt` hasn't changed. */
 const THREADS_RECHECK_MS = 10 * 60_000;
 /** The board reloads whole this often; in between, a stamp check skips reloads when nothing changed. */
@@ -262,17 +270,25 @@ async function loadTeams(teams: Map<string, string>): Promise<Record<string, str
   return Object.fromEntries(slugs.map((slug, i) => [slug, data.nodes[i]?.members?.nodes.map((m) => m.login) ?? null]));
 }
 
-async function fetchPage(search: string, after: string | null) {
-  const { search: s } = await gql<{ search: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (RawPull | Record<string, never> | null)[] } }>(
-    BOARD_QUERY,
+async function fetchIdsPage(search: string, after: string | null) {
+  const { search: s } = await gql<{ search: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ({ id?: string } | null)[] } }>(
+    BOARD_IDS_QUERY,
     { q: search, first: PAGE, after },
   );
   return {
-    items: s.nodes.filter((n): n is RawPull => !!n && "id" in n),
+    items: s.nodes.flatMap((n) => (n?.id ? [{ id: n.id }] : [])),
     total: s.issueCount,
     hasNextPage: s.pageInfo.hasNextPage,
     endCursor: s.pageInfo.endCursor,
   };
+}
+
+/** The PRs with `ids`, in order, with their board fields. */
+async function fetchPulls(ids: string[]): Promise<RawPull[]> {
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += PULL_BATCH) batches.push(ids.slice(i, i + PULL_BATCH));
+  const pages = await mapLimit(batches, PULL_CONCURRENCY, async (batch) => (await gql<{ nodes: (RawPull | Record<string, never> | null)[] }>(BOARD_PULLS_QUERY, { ids: batch })).nodes);
+  return pages.flat().filter((n): n is RawPull => !!n && "id" in n);
 }
 
 async function fetchStamp(search: string): Promise<string> {
@@ -282,14 +298,15 @@ async function fetchStamp(search: string): Promise<string> {
 
 /** Loads every PR in `search`, reusing `prev`'s threads for PRs that haven't changed. */
 async function loadBoard(search: string, prev: BoardData | undefined): Promise<BoardData> {
-  const page = await fetchAtLeast((after) => fetchPage(search, after), Infinity);
+  const page = await fetchAtLeast((after) => fetchIdsPage(search, after), Infinity);
+  const pulls = await fetchPulls(page.items.map((p) => p.id));
   const now = Date.now();
   const facts: Record<string, PullFacts> = {};
   const updatedAt: Record<string, string> = {};
   const threadsRead: BoardData["threadsRead"] = {};
   const teams = new Map<string, string>();
   const stale: ThreadsPull[] = [];
-  for (const p of page.items) {
+  for (const p of pulls) {
     facts[p.id] = toFacts(p);
     updatedAt[p.id] = p.updatedAt;
     for (const { requestedReviewer: r } of p.reviewRequests.nodes) if (r?.__typename === "Team" && r.combinedSlug && r.id) teams.set(r.combinedSlug, r.id);
@@ -308,7 +325,7 @@ async function loadBoard(search: string, prev: BoardData | undefined): Promise<B
     facts[id].threads = list;
     threadsRead[id] = { updatedAt: updatedAt[id], at: now };
   }
-  const items = page.items.map(toRow);
+  const items = pulls.map(toRow);
   return {
     items,
     total: page.total,
@@ -317,7 +334,8 @@ async function loadBoard(search: string, prev: BoardData | undefined): Promise<B
     facts,
     threadsRead,
     teams: members,
-    stamp: `${page.total}:${items[0]?.updatedAt ?? ""}`,
+    // The newest, since a PR updated after the search keeps its place.
+    stamp: `${page.total}:${latestOf(items.map((i) => i.updatedAt)) ?? ""}`,
     loadedAt: now,
   };
 }

@@ -100,7 +100,8 @@ beforeEach(() => {
   auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
   queryClient.clear();
   gh.gql("BoardStamp", () => ({ search: { issueCount: 1, nodes: [{ updatedAt: UPDATED }] } }));
-  gh.gql("BoardList", () => ({ search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node] } }));
+  gh.gql("BoardIds", () => ({ search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ id: node.id }] } }));
+  gh.gql("BoardPulls", () => ({ nodes: [node] }));
   // Bob resolved the thread, which leaves the PR's updatedAt alone.
   gh.gql("BoardThreads", () => ({ p0: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } }));
 });
@@ -119,7 +120,7 @@ describe("board loads", () => {
 
     const data = await load();
 
-    expect(gh.calls("BoardList")).toHaveLength(1);
+    expect(gh.calls("BoardPulls")).toHaveLength(1);
     expect(gh.calls("BoardThreads")).toHaveLength(1);
     expect(data.facts[row.id].threads).toEqual([]);
   });
@@ -131,16 +132,27 @@ describe("board loads", () => {
     const data = await load();
 
     expect(gh.calls("BoardStamp")).toHaveLength(1);
-    expect(gh.calls("BoardList")).toHaveLength(0);
+    expect(gh.calls("BoardPulls")).toHaveLength(0);
     expect(data.facts[row.id].threads).toEqual(openThread);
+  });
+
+  it("load every PR the search finds, in search order", async () => {
+    const pulls = Array.from({ length: 130 }, (_, i) => ({ ...node, id: `PR_kwDOAbc${1000 + i}`, number: 1000 + i, reviewThreads: { totalCount: 0 } }));
+    gh.gql("BoardIds", (vars) => {
+      const page = vars.after ? pulls.slice(100) : pulls.slice(0, 100);
+      return { search: { issueCount: pulls.length, pageInfo: { hasNextPage: !vars.after, endCursor: vars.after ? null : "Y3Vyc29yOjEwMA==" }, nodes: page.map((p) => ({ id: p.id })) } };
+    });
+    gh.gql("BoardPulls", (vars) => ({ nodes: (vars.ids as string[]).map((id) => pulls.find((p) => p.id === id)) }));
+
+    const data = await load();
+
+    expect(data.items.map((i) => i.number)).toEqual(pulls.map((p) => p.number));
   });
 });
 
 describe("board facts", () => {
   const withChecks = (contexts: unknown[], hasNextPage = false) =>
-    gh.gql("BoardList", () => ({
-      search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ ...node, statusCheckRollup: { state: "FAILURE", contexts: { pageInfo: { hasNextPage }, nodes: contexts } } }] },
-    }));
+    gh.gql("BoardPulls", () => ({ nodes: [{ ...node, statusCheckRollup: { state: "FAILURE", contexts: { pageInfo: { hasNextPage }, nodes: contexts } } }] }));
 
   it("list failing check runs with their titles, and failing statuses", async () => {
     withChecks([
