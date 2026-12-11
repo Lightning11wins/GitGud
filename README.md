@@ -61,7 +61,7 @@ A reverse proxy like Caddy or nginx also works. The server sets a strict Content
 Each [release](https://github.com/Lightning11wins/gitgud/releases) has a static build that any web server can serve, without Node. [`deploy/apache/deploy.sh`](deploy/apache/deploy.sh) installs it, and the same command updates it:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/Lightning11wins/gitgud/main/deploy/apache/deploy.sh
+curl -fsSLO https://github.com/Lightning11wins/gitgud/releases/latest/download/deploy.sh
 bash deploy.sh --dir /var/www/html/gitgud --base /gitgud/
 ```
 

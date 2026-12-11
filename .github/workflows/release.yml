@@ -1,4 +1,4 @@
-# Publishes a GitHub Release for each pushed version tag, with a static build for deploy/apache/deploy.sh.
+# Publishes a GitHub Release for each pushed version tag, with a static build and the deploy/apache/deploy.sh that installs it.
 # The notes list the PRs since the previous version tag, then the commits that aren't in those PRs.
 # The commits section is "Other commits" when GitHub's notes have sections of their own, otherwise "Commits".
 # The build's base path is a placeholder that deploy.sh replaces with the site's path.
@@ -56,4 +56,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" gitgud.tar.gz gitgud.tar.gz.sha256 --verify-tag --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" gitgud.tar.gz gitgud.tar.gz.sha256 deploy/apache/deploy.sh --verify-tag --notes-file notes.md
