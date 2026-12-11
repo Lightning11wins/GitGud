@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { FoldIcon, SidebarCollapseIcon, SidebarExpandIcon, UnfoldIcon, XIcon } from "@primer/octicons-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import type { ReviewThread } from "@/api/types";
 import { Spinner } from "@/components/Spinner";
@@ -42,6 +42,8 @@ export interface DiffViewProps {
   fetching?: boolean;
   /** Shown above the toolbar, e.g. a truncation warning. */
   notice?: string;
+  /** Shown in the toolbar after the diffstat. */
+  toolbarNote?: ReactNode;
 }
 
 const EMPTY: ReviewThread[] = [];
@@ -95,7 +97,7 @@ function fileSection(root: HTMLElement | null, path: string): HTMLElement | unde
 }
 
 /** Split diff of many files with a file tree, viewed state, and inline review threads. */
-export function DiffView({ files, source, pull, threads, viewed, onSetViewed, viewedError, onDismissViewedError, fetching, notice }: DiffViewProps) {
+export function DiffView({ files, source, pull, threads, viewed, onSetViewed, viewedError, onDismissViewedError, fetching, notice, toolbarNote }: DiffViewProps) {
   const [params, setParams] = useSearchParams();
   const ignoreWs = params.get("w") === "1";
   const ts = Number(params.get("ts"));
@@ -334,6 +336,7 @@ export function DiffView({ files, source, pull, threads, viewed, onSetViewed, vi
         <span className="diffstat">
           <span className="add">+{totals.add.toLocaleString()}</span> <span className="del">-{totals.del.toLocaleString()}</span>
         </span>
+        {toolbarNote}
         {fetching && <Spinner label="Checking for new changes" />}
         <span className="grow" />
         {viewedError != null && (

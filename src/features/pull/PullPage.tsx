@@ -34,7 +34,7 @@ import { CommitsTab } from "./CommitsTab";
 import { ComparePage } from "./ComparePage";
 import { MergeBox } from "./MergeBox";
 import { PullHeader } from "./PullHeader";
-import { Reviewers } from "./Reviewers";
+import { Reviewers, ReviewingNote } from "./Reviewers";
 import "./pull.css";
 import { useTitle } from "@/lib/useTitle";
 
@@ -173,7 +173,7 @@ function PullView({ owner, repo, number, rest }: { owner: string; repo: string; 
       )}
       {panel("commits", <CommitsTab pull={pull} owner={owner} repo={repo} />)}
       {panel("checks", <ChecksTab pull={pull} owner={owner} repo={repo} />)}
-      {panel("files", <FilesChanged owner={owner} repo={repo} number={number} />)}
+      {panel("files", <FilesChanged owner={owner} repo={repo} number={number} toolbarNote={<ReviewingNote pull={pull} owner={owner} repo={repo} />} />)}
       {sha && <CommitView key={sha} pull={pull} owner={owner} repo={repo} sha={sha} />}
     </div>
   );

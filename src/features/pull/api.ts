@@ -24,6 +24,7 @@ import { holdPatch, queryClient } from "@/api/queryClient";
 import { ACTOR_FIELDS, PULL_HEADER_FIELDS, SUBJECT_META_FIELDS, type Actor, type SubjectMeta } from "@/api/types";
 import { getToken, onEraseLocalData } from "@/auth/token";
 import { prefetchTimeline } from "@/features/conversation/timeline";
+import type { Eye } from "@/features/review/reviewing";
 import { prefetchReviewThreads } from "@/features/review/threads";
 import type { IssueRef } from "@/features/sidebar/data";
 
@@ -115,6 +116,8 @@ export interface PullMeta extends SubjectMeta {
   reviewRequests: { nodes: { requestedReviewer: Reviewer | null }[] };
   latestReviews: { nodes: Review[] };
   latestOpinionatedReviews: { nodes: Review[] };
+  /** 👀 reactions on the description, which mark who is reviewing; absent in caches from older builds. */
+  eyes?: { nodes: Eye<Actor>[] };
   mergeSettings: {
     mergeCommitAllowed: boolean;
     squashMergeAllowed: boolean;
@@ -167,6 +170,7 @@ export const pullQuery = (withChecks: boolean) => gqlQuery("PullMeta", "$owner: 
       } } }
       latestReviews(first: 100) { nodes { state submittedAt authorCanPushToRepository author { ${ACTOR_FIELDS} ... on User { id } } } }
       latestOpinionatedReviews(first: 100, writersOnly: true) { nodes { state submittedAt author { ${ACTOR_FIELDS} } } }
+      eyes: reactions(content: EYES, first: 50) { nodes { user { ${ACTOR_FIELDS} } createdAt } }
       ${withChecks ? ROLLUP_FIELDS : ""}
     }
   }

@@ -15,11 +15,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { keys } from "@/api/keys";
 import { queryClient } from "@/api/queryClient";
-import { Reviewers } from "@/features/pull/Reviewers";
+import { Reviewers, ReviewingNote } from "@/features/pull/Reviewers";
 import type { PullMeta } from "@/features/pull/api";
 import { useFakeGitHub } from "./app";
 
@@ -60,5 +61,85 @@ describe("Reviewers", () => {
     fireEvent.click(await screen.findByRole("option", { name: /alice/ }));
     await act(async () => fireEvent.keyDown(document, { key: "Escape" }));
     await waitFor(() => expect(removed).toEqual([{ reviewers: ["alice"], team_reviewers: [] }]));
+  });
+});
+
+const ALICE_ACTOR = { __typename: "User", login: "alice", avatarUrl: ALICE.avatarUrl, url: "https://github.com/alice" };
+
+/** An open PR by carol, which `eyes` mark people as reviewing. */
+function pullWithEyes(eyes: { user: typeof ALICE_ACTOR; createdAt: string }[]): PullMeta {
+  return {
+    id: "PR_1",
+    number: 1,
+    state: "OPEN",
+    isDraft: false,
+    viewerCanUpdate: false,
+    viewerDidAuthor: false,
+    author: { login: "carol" },
+    repository: { viewerPermission: "READ" },
+    latestReviews: { nodes: [] },
+    reviewRequests: { nodes: [] },
+    reactionGroups: [],
+    eyes: { nodes: eyes },
+  } as unknown as PullMeta;
+}
+
+/** Answers the viewer's pending review query with a pending review, or with none. */
+function pendingReview(pending: boolean) {
+  const reviews = pending ? [{ id: "PRR_1", body: "", viewerDidAuthor: true, comments: { totalCount: 1 } }] : [];
+  github().gql("PendingReview", () => ({ repository: { pullRequest: { id: "PR_1", headRefOid: "abc", viewerDidAuthor: false, reviews: { nodes: reviews } } } }));
+}
+
+/** Renders `node` with the PR from the cache, as the PR page does, so changes held there show. */
+function renderCached(pull: PullMeta, node: (pull: PullMeta) => React.ReactNode) {
+  function Cached() {
+    const { data } = useQuery({ queryKey: keys.pull("acme", "app", 1), queryFn: () => new Promise<PullMeta>(() => {}), initialData: pull, staleTime: Infinity });
+    return node(data);
+  }
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <Cached />
+    </QueryClientProvider>,
+  );
+}
+
+describe("who is reviewing", () => {
+  it("lists someone reviewing in the sidebar", async () => {
+    pendingReview(false);
+    renderCached(pullWithEyes([{ user: ALICE_ACTOR, createdAt: new Date().toISOString() }]), (p) => <Reviewers pull={p} owner="acme" repo="app" />);
+    expect(screen.getByText("alice")).toBeTruthy();
+    expect(screen.getByLabelText("Reviewing")).toBeTruthy();
+  });
+
+  it("marks and unmarks the viewer as reviewing with their 👀", async () => {
+    pendingReview(false);
+    const reactions: string[] = [];
+    const groups = { reactionGroups: [] };
+    github().gql("AddReaction", ({ content }) => (reactions.push(`+${content}`), { addReaction: groups }));
+    github().gql("RemoveReaction", ({ content }) => (reactions.push(`-${content}`), { removeReaction: groups }));
+    renderCached(pullWithEyes([]), (p) => <Reviewers pull={p} owner="acme" repo="app" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark as reviewing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop reviewing" }));
+    expect(await screen.findByRole("button", { name: "Mark as reviewing" })).toBeTruthy();
+    expect(reactions).toEqual(["-EYES", "+EYES", "-EYES"]);
+  });
+
+  it("warns in Files changed that someone else is reviewing", async () => {
+    pendingReview(false);
+    renderCached(pullWithEyes([{ user: ALICE_ACTOR, createdAt: new Date().toISOString() }]), (p) => <ReviewingNote pull={p} owner="acme" repo="app" />);
+    expect(await screen.findByText(/alice started reviewing just now/)).toBeTruthy();
+  });
+
+  it("stops warning and offering the mark once the viewer has a pending review", async () => {
+    pendingReview(true);
+    renderCached(pullWithEyes([{ user: ALICE_ACTOR, createdAt: new Date().toISOString() }]), (p) => (
+      <>
+        <Reviewers pull={p} owner="acme" repo="app" />
+        <ReviewingNote pull={p} owner="acme" repo="app" />
+      </>
+    ));
+    await waitFor(() => expect(queryClient.getQueryData(keys.pendingReview("acme", "app", 1))).toBeTruthy());
+    expect(screen.queryByText(/started reviewing/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark as reviewing" })).toBeNull();
   });
 });

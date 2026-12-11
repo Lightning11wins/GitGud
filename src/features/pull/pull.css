@@ -188,6 +188,9 @@ span.pull-branch {
 .review-state.changes {
   color: var(--danger);
 }
+.review-state.reviewing {
+  color: var(--accent);
+}
 /* Text aligns with the avatars; the hover box extends past them. */
 .btn.pull-reviewers-toggle {
   display: flex;
@@ -629,4 +632,14 @@ span.pull-branch {
   display: flex;
   justify-content: center;
   padding: 16px;
+}
+
+/* Files changed toolbar */
+.pull-reviewing-note {
+  min-width: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--attention);
+  border-radius: 2em;
+  background: var(--attention-subtle);
+  font-size: 12px;
 }

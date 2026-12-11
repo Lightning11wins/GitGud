@@ -20,7 +20,9 @@ import { gqlMutation, gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { holdChange, queryClient } from "@/api/queryClient";
 import type { ReactionGroup, ReviewComment, ReviewThread } from "@/api/types";
+import { auth, type Viewer } from "@/auth/token";
 import { patchSubject, setReaction } from "@/features/conversation/mutations";
+import type { PullMeta } from "@/features/pull/api";
 
 /** The viewer's unsubmitted review on a PR, visible and submittable on github.com too. */
 export interface PendingReview {
@@ -190,23 +192,45 @@ async function startPendingReview(owner: string, repo: string, number: number, p
   const review = d.addPullRequestReview.pullRequestReview;
   // A read that lags behind the creation would offer to start another review.
   holdChange<PendingState>(keys.pendingReview(owner, repo, number), (s) => (s.review ? s : { ...s, review }));
-  void markReviewing(owner, repo, number, pullId, true);
+  markReviewing(owner, repo, number, pullId, true);
   return review.id;
 }
 
+/** Starts or ends the viewer's 👀 for their pending review. Best effort: a failure here leaves the review itself alone. */
+function markReviewing(owner: string, repo: string, number: number, pullId: string, reviewing: boolean) {
+  // Ending fails when there's no 👀, as after a review submitted without one.
+  void setReviewing(owner, repo, number, pullId, reviewing).catch((e) => reviewing && console.warn(e));
+}
+
 /**
- * Shows the viewer's 👀 on the PR description while their review is pending, which the PR board
- * reads as "reviewing". Best effort: a failure here leaves the review itself alone.
+ * Marks the viewer as reviewing a PR, or not, with their 👀 on its description, which GitGud reads as
+ * "reviewing" until they submit a review. Shows the change on the cached PR at once. A pending review
+ * adds and removes it on its own.
  */
-async function markReviewing(owner: string, repo: string, number: number, pullId: string, reviewing: boolean) {
-  // Removing a missing 👀 fails harmlessly. Re-adding gives it a fresh time, newer than the viewer's last review.
-  let groups: ReactionGroup[] | null = await setReaction(pullId, "EYES", false).catch(() => null);
-  if (reviewing)
-    groups = await setReaction(pullId, "EYES", true).catch((e) => {
-      console.warn(`Failed to add 👀 to ${owner}/${repo}#${number}:`, e);
-      return null;
-    });
-  if (groups) patchSubject("pull", owner, repo, number, () => ({ reactionGroups: groups }));
+export async function setReviewing(owner: string, repo: string, number: number, pullId: string, reviewing: boolean): Promise<void> {
+  const viewer = auth.get().viewer;
+  const at = new Date().toISOString();
+  const release = viewer ? holdChange<PullMeta>(keys.pull(owner, repo, number), (p) => withEye(p, viewer, reviewing ? at : null)) : () => {};
+  let groups: ReactionGroup[];
+  try {
+    // Re-adding gives the 👀 a fresh time, newer than the viewer's last review. Removing a missing one fails harmlessly.
+    if (reviewing) await setReaction(pullId, "EYES", false).catch(() => null);
+    groups = await setReaction(pullId, "EYES", reviewing);
+  } catch (e) {
+    release();
+    throw new Error(`Failed to ${reviewing ? "add" : "remove"} your 👀 on ${owner}/${repo}#${number}: ${e instanceof Error ? e.message : e}`, { cause: e });
+  }
+  patchSubject("pull", owner, repo, number, () => ({ reactionGroups: groups }));
+}
+
+/** `p` with the viewer's 👀 added at `at`, or removed when `at` is null; `p` itself when it already shows that. */
+function withEye(p: PullMeta, viewer: Viewer, at: string | null): PullMeta {
+  const nodes = p.eyes?.nodes ?? [];
+  const mine = nodes.find((e) => e.user?.login === viewer.login);
+  if (at ? mine && mine.createdAt >= at : !mine) return p;
+  const others = nodes.filter((e) => e.user?.login !== viewer.login);
+  const user = { login: viewer.login, avatarUrl: viewer.avatarUrl, url: viewer.url };
+  return { ...p, eyes: { nodes: at ? [...others, { user, createdAt: at }] : others } };
 }
 
 /** Adds a thread to the viewer's pending review, starting one if needed. */
@@ -250,7 +274,7 @@ const ADD_SUBMITTED = gqlMutation("AddReview", "$pullId: ID!, $event: PullReques
 export async function submitReview({ owner, repo, number, pullId, event, body, pendingId }: SubmitReviewInput): Promise<void> {
   if (pendingId) await gql(SUBMIT_PENDING, { id: pendingId, event, body });
   else await gql(ADD_SUBMITTED, { pullId, event, body });
-  void markReviewing(owner, repo, number, pullId, false);
+  markReviewing(owner, repo, number, pullId, false);
   await settlePending(owner, repo, number, pendingId, (c) => ({ ...c, state: "SUBMITTED" }));
 }
 
@@ -259,7 +283,7 @@ const DELETE_REVIEW = gqlMutation("DiscardReview", "$id: ID!", "deletePullReques
 /** Deletes the pending review and every comment in it. */
 export async function discardPendingReview(owner: string, repo: string, number: number, pullId: string, reviewId: string): Promise<void> {
   await gql(DELETE_REVIEW, { id: reviewId });
-  void markReviewing(owner, repo, number, pullId, false);
+  markReviewing(owner, repo, number, pullId, false);
   await settlePending(owner, repo, number, reviewId, () => null);
 }
 

@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Spinner } from "@/components/Spinner";
 import { useReviewThreads } from "@/features/review/threads";
@@ -30,7 +30,7 @@ function Loading({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-export function FilesChanged({ owner, repo, number }: { owner: string; repo: string; number: number }) {
+export function FilesChanged({ owner, repo, number, toolbarNote }: { owner: string; repo: string; number: number; toolbarNote?: ReactNode }) {
   const files = usePullFiles(owner, repo, number);
   const threads = useReviewThreads(owner, repo, number);
   const viewed = useViewedFiles(owner, repo, number);
@@ -68,6 +68,7 @@ export function FilesChanged({ owner, repo, number }: { owner: string; repo: str
       viewedError={viewedError}
       onDismissViewedError={resetViewed}
       fetching={files.isFetching || threads.isFetching}
+      toolbarNote={toolbarNote}
       notice={data.files.length >= 3000 ? "GitHub returns at most 3,000 files for a pull request; some files are not shown." : undefined}
     />
   );

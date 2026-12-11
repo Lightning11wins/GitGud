@@ -14,13 +14,18 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CommentIcon, DotFillIcon, FileDiffIcon, GearIcon, PeopleIcon, SyncIcon } from "@primer/octicons-react";
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CommentIcon, DotFillIcon, EyeIcon, FileDiffIcon, GearIcon, PeopleIcon, SyncIcon } from "@primer/octicons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { SelectMenu } from "@/components/SelectMenu";
 import { canTriage } from "@/api/types";
+import { auth } from "@/auth/token";
+import { usePendingReview, setReviewing } from "@/features/review/pending";
+import { reviewerNames, reviewersOf } from "@/features/review/reviewing";
+import { useStore } from "@/lib/store";
+import { formatRelative, minuteTick } from "@/lib/time";
 import {
   fetchReviewerCandidates,
   patchPull,
@@ -54,13 +59,15 @@ interface Row {
   isTeam: boolean;
   /** The reviewer lacks write access, so their review doesn't count toward merging. */
   readOnly: boolean;
+  /** When they started the review they're working on. */
+  reviewingSince?: string;
 }
 
 function reviewerKey(r: Reviewer): string {
   return r.__typename === "Team" ? r.combinedSlug : r.login;
 }
 
-function buildRows(pull: PullMeta): Row[] {
+function buildRows(pull: PullMeta, reviewing: ReturnType<typeof pullReviewers>): Row[] {
   const rows = new Map<string, Row>();
   for (const review of pull.latestReviews.nodes) {
     const a = review.author;
@@ -83,10 +90,25 @@ function buildRows(pull: PullMeta): Row[] {
       readOnly: prev?.readOnly ?? false,
     });
   }
+  for (const { user, since } of reviewing) {
+    const prev = rows.get(user.login);
+    rows.set(user.login, prev ? { ...prev, reviewingSince: since } : { key: user.login, name: user.login, avatarUrl: user.avatarUrl, url: user.url, requested: false, isTeam: false, readOnly: false, reviewingSince: since });
+  }
   return [...rows.values()];
 }
 
+/** Who is reviewing the PR, and since when. */
+export function pullReviewers(pull: PullMeta) {
+  return reviewersOf(pull.eyes?.nodes ?? [], pull.latestReviews.nodes, pull.author?.login);
+}
+
+function rowTitle(row: Row): string {
+  if (row.reviewingSince) return `Started reviewing ${formatRelative(new Date(row.reviewingSince))}`;
+  return row.requested ? "Awaiting requested review" : STATE_TITLE[row.state ?? ""];
+}
+
 function StateIcon({ row }: { row: Row }) {
+  if (row.reviewingSince) return <EyeIcon className="review-state reviewing" aria-label="Reviewing" />;
   if (row.requested) return <DotFillIcon className="review-state pending" aria-label="Awaiting requested review" />;
   if (row.state === "APPROVED") return <CheckIcon className="review-state approved" aria-label="Approved these changes" />;
   if (row.state === "CHANGES_REQUESTED") return <FileDiffIcon className="review-state changes" aria-label="Requested changes" />;
@@ -113,7 +135,9 @@ export function Reviewers({ pull, owner, repo }: Props) {
     staleTime: 5 * 60_000,
   });
   const [readOnlyOpen, setReadOnlyOpen] = useState(true);
-  const rows = buildRows(pull);
+  useStore(minuteTick);
+  const reviewing = pullReviewers(pull);
+  const rows = buildRows(pull, reviewing);
   const counted = rows.filter((r) => !r.readOnly);
   const readOnly = rows.filter((r) => r.readOnly);
   const requested = pull.reviewRequests.nodes.map((n) => n.requestedReviewer).filter((r): r is Reviewer => !!r);
@@ -190,6 +214,7 @@ export function Reviewers({ pull, owner, repo }: Props) {
         </>
       )}
       {error != null && <ErrorBanner error={error} />}
+      {pull.state === "OPEN" && !pull.viewerDidAuthor && <MarkReviewing pull={pull} owner={owner} repo={repo} reviewing={reviewing} />}
       {pull.state === "OPEN" && !pull.isDraft && pull.viewerCanUpdate && <ConvertToDraft pull={pull} owner={owner} repo={repo} />}
       {anchor && (
         <SelectMenu<Candidate>
@@ -222,7 +247,7 @@ function ReviewerList({ rows, editable, onRerequest }: { rows: Row[]; editable: 
   return (
     <ul className="sidebar-list">
       {rows.map((row) => (
-        <li key={row.key} className="row" {...tooltip(row.requested ? "Awaiting requested review" : STATE_TITLE[row.state ?? ""])}>
+        <li key={row.key} className="row" {...tooltip(rowTitle(row))}>
           {row.isTeam && !row.avatarUrl ? <PeopleIcon size={20} /> : <Avatar src={row.avatarUrl} size={20} login={row.name} />}
           <a className="grow truncate sidebar-user" href={row.url} target="_blank" rel="noopener noreferrer">
             {row.name}
@@ -247,6 +272,63 @@ function candidateToReviewer(c: Candidate): Reviewer {
   return c.kind === "user"
     ? { __typename: "User", id: c.id, login: c.login, avatarUrl: c.avatarUrl, url: `https://github.com/${c.login}` }
     : { __typename: "Team", id: c.id, name: c.name, slug: c.slug, combinedSlug: c.combinedSlug, url: "", avatarUrl: c.avatarUrl };
+}
+
+/**
+ * Lets the viewer mark themselves as reviewing, or stop, while they have no pending review. A pending
+ * review marks them on its own.
+ */
+function MarkReviewing({ pull, owner, repo, reviewing }: Props & { reviewing: ReturnType<typeof pullReviewers> }) {
+  const viewer = useStore(auth).viewer;
+  const pending = usePendingReview(owner, repo, pull.number);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  if (!viewer || pending.data !== null) return null;
+  const marked = reviewing.some((r) => r.user.login === viewer.login);
+  return (
+    <div className="pull-sidebar-note muted">
+      <button
+        className="pull-link-button"
+        disabled={busy}
+        {...tooltip(marked ? "Remove your 👀 from the description" : "Add 👀 to the description, so others see you're reviewing")}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await setReviewing(owner, repo, pull.number, pull.id, !marked);
+          } catch (e) {
+            setError(e);
+            refreshPull(owner, repo, pull.number);
+          }
+          setBusy(false);
+        }}
+      >
+        {marked ? "Stop reviewing" : "Mark as reviewing"}
+      </button>
+      {error != null && <ErrorBanner error={error} />}
+    </div>
+  );
+}
+
+/**
+ * Who else is reviewing the PR, for the Files changed toolbar, so the viewer doesn't duplicate their
+ * work. Shows until the viewer starts a review of their own or marks themselves as reviewing.
+ */
+export function ReviewingNote({ pull, owner, repo }: Props) {
+  useStore(minuteTick);
+  const viewer = useStore(auth).viewer;
+  const pending = usePendingReview(owner, repo, pull.number);
+  const reviewing = pullReviewers(pull);
+  if (!viewer || pull.state !== "OPEN" || pull.viewerDidAuthor || pending.data !== null) return null;
+  if (!reviewing.length || reviewing.some((r) => r.user.login === viewer.login)) return null;
+  const logins = reviewing.map((r) => r.user.login);
+  const text = reviewing.length === 1 ? `${logins[0]} started reviewing ${formatRelative(new Date(reviewing[0].since))}` : `${reviewerNames(logins)} are reviewing`;
+  const details = reviewing.map((r) => `${r.user.login} started reviewing ${formatRelative(new Date(r.since))}`).join("\n");
+  return (
+    <span className="pull-reviewing-note truncate" {...tooltip(details)}>
+      <EyeIcon size={12} /> {text}
+    </span>
+  );
 }
 
 function ConvertToDraft({ pull, owner, repo }: Props) {

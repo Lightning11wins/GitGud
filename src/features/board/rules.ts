@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import { reviewersOf } from "@/features/review/reviewing";
+
 /** A user, bot, or team a pull request can wait on. Teams' `login` is their `org/slug`. */
 export interface Party {
   login: string;
@@ -149,11 +151,8 @@ export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wa
 
   const reviewing = new Map<string, Wait>();
   if (f.pendingReviewAt) reviewing.set(me.login, { party: me, reason: "reviewing", since: f.pendingReviewAt });
-  for (const e of f.eyes) {
-    const login = e.user.login;
-    if (login === author || reviewing.has(login)) continue;
-    const reviewed = lastReviewAt(login);
-    if (!reviewed || e.createdAt > reviewed) reviewing.set(login, { party: e.user, reason: "reviewing", since: e.createdAt });
+  for (const r of reviewersOf(f.eyes, f.latestReviews, author)) {
+    if (!reviewing.has(r.user.login)) reviewing.set(r.user.login, { party: r.user, reason: "reviewing", since: r.since });
   }
 
   for (const r of f.requests) {

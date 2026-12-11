@@ -103,7 +103,8 @@ deploy/apache/  release installer and Apache config
 - `features/review/threads.ts`: `useReviewThreads` / `fetchReviewThreads`: every review thread and comment for a PR (`keys.reviewThreads`).
 - `features/review/ReviewThread.tsx`: `ReviewThreadView({ thread, owner, repo, number })` renders one thread with reply, resolve, edit, delete, reactions.
 - `features/review/ReviewSubmit.tsx`: `ReviewSubmitButton({ owner, repo, number, pullId })`: the "Review changes" / "Finish your review" button and popover.
-- `features/review/pending.ts`: the viewer's pending review on GitHub (`keys.pendingReview`). While one is pending, the viewer's 👀 shows on the PR description; the board reads a 👀 newer than someone's last review as them reviewing.
+- `features/review/pending.ts`: the viewer's pending review on GitHub (`keys.pendingReview`). While one is pending, the viewer's 👀 shows on the PR description; `setReviewing` also lets them add it by hand.
+- `features/review/reviewing.ts`: `reviewersOf` reads a 👀 on a PR description newer than someone's last review as them reviewing. The board, Reviewers sidebar, and Files changed toolbar all use it.
 - `features/diff/FilesChanged.tsx`: `FilesChanged({ owner, repo, number })` for a PR, `CommitFiles({ owner, repo, sha })` for a single commit, and `CompareFiles({ owner, repo, base, head })` for the new-PR page.
 - `api/prefetch.ts`: speculative loads. Pages register what to load for an issue or PR (`registerPrefetcher`) or an in-app path (`registerPathPrefetcher`) at module load. `installLinkPrefetch` prefetches any link hovered or focused for 150ms, or pressed; other controls use `intentHandlers`. `speculate` skips repeats within a minute and runs loads in lanes: presses at once, hovers two at a time, background warming one at a time. It stops while any rate limit has under 20% left or the setting is off.
 - `features/repo/warmRows.ts`: after a list loads, fetches the top rows' metadata in one batched request per kind.
