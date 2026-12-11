@@ -83,7 +83,7 @@ export function Login() {
           </p>
           <p>
             The token stays in this browser (IndexedDB). It's only ever sent to api.github.com, never to the server
-            hosting this page. If you already use the GitHub CLI, <code>gh auth token</code> prints a usable token.
+            hosting this page.
           </p>
         </div>
       </form>
