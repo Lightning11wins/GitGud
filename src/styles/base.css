@@ -564,7 +564,7 @@ textarea.input {
 .state-badge.not-planned {
   background: var(--neutral-emphasis);
 }
-.label {
+.label:not(:where(svg *)) {
   display: inline-flex;
   align-items: center;
   height: 20px;

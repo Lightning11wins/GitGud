@@ -26,8 +26,8 @@ import { copyText } from "@/lib/clipboard";
 import { fromBrowserPath, githubAppPath, toBrowserPath } from "@/lib/githubUrl";
 import { attachmentUrl, isSignedMedia, signedExpiry } from "@/lib/signedMedia";
 import { useDark } from "@/lib/theme";
-import { markdownPurify, mermaidHtml, sanitizeMarkdown } from "@/lib/trustedTypes";
-import { cachedMermaid, renderMermaid } from "@/components/mermaid";
+import { markdownPurify, sanitizeMarkdown } from "@/lib/trustedTypes";
+import { cachedMermaid, renderMermaid, type MermaidImage } from "@/components/mermaid";
 import { fetchReference, parseReference, type IssueRef, type Reference } from "@/components/references";
 import { STATE_ICONS, stateStyle } from "@/components/StateBadge";
 import { titleParts } from "@/components/TitleText";
@@ -151,21 +151,24 @@ function renderDiagrams(root: HTMLElement, dark: boolean, live: () => boolean) {
     const host = pre.closest<HTMLElement>(".code-copy-host");
     if (!host) continue;
     const source = pre.textContent ?? "";
-    const show = (svg: string) => {
-      let diagram = host.querySelector<HTMLElement>(".mermaid-diagram");
+    const show = ({ src, width, height }: MermaidImage) => {
+      let diagram = host.querySelector<HTMLImageElement>("img.mermaid-diagram");
       if (!diagram) {
-        diagram = document.createElement("div");
+        diagram = document.createElement("img");
         diagram.className = "mermaid-diagram";
+        diagram.alt = "Mermaid diagram";
         pre.after(diagram);
       }
-      diagram.innerHTML = mermaidHtml(svg);
+      diagram.width = width;
+      diagram.height = height;
+      diagram.src = src;
       host.classList.add("mermaid-host");
     };
     const cached = cachedMermaid(source, dark);
     if (cached !== undefined) show(cached);
     else
       renderMermaid(source, dark).then(
-        (svg) => live() && show(svg),
+        (image) => live() && show(image),
         (e) => console.warn("Failed to render Mermaid diagram:", e, source),
       );
   }

@@ -165,12 +165,9 @@
   display: none;
 }
 .markdown-body .mermaid-diagram {
-  margin-bottom: 16px;
-  overflow: auto;
-  text-align: center;
-  /* Mermaid sizes labels without the markdown body's wrapping. */
-  overflow-wrap: normal;
-  word-wrap: normal;
+  display: block;
+  height: auto;
+  margin: 0 auto 16px;
 }
 /* Content GitHub shows in only one theme. Print uses the light theme. */
 .markdown-body .gh-light-mode-only {

@@ -45,9 +45,9 @@ export function sanitizeMarkdown(html: string, config: Config): TrustedHTML | st
 }
 
 /**
- * Mermaid's rendered SVG, for `innerHTML`. Mermaid sanitizes it in strict mode, and another pass with
- * DOMPurify's defaults would strip parts of diagrams.
+ * Mermaid's rendered SVG, parsed into an inert document that runs no scripts and loads nothing. Mermaid
+ * sanitizes it in strict mode, and another pass with DOMPurify's defaults would strip parts of diagrams.
  */
-export function mermaidHtml(svg: string): string {
-  return (mermaidPolicy?.createHTML(svg) ?? svg) as string;
+export function parseMermaidSvg(svg: string): Document {
+  return new DOMParser().parseFromString((mermaidPolicy?.createHTML(svg) ?? svg) as string, "text/html");
 }

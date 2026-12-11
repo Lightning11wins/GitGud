@@ -25,9 +25,9 @@ vi.mock("mermaid", () => {
   return {
     default: {
       initialize: () => {},
-      render: async (_id: string, source: string) => {
+      render: async (id: string, source: string) => {
         await gate;
-        return { svg: `<svg>${source}</svg>` };
+        return { svg: `<svg id="${id}" width="100%" viewBox="-8 -8 240.5 96"><title>${source}</title></svg>` };
       },
     },
   };
@@ -42,7 +42,13 @@ describe("renderMermaid", () => {
   it("retries loading Mermaid after a failed load, like a dropped connection", async () => {
     await expect(renderMermaid("graph TD; A-->B", false)).rejects.toThrow();
     online = true;
-    await expect(renderMermaid("graph TD; A-->B", false)).resolves.toBe("<svg>graph TD; A-->B</svg>");
+    await expect(renderMermaid("graph TD; A-->B", false)).resolves.toMatchObject({ width: 240.5, height: 96 });
+  });
+
+  it("makes an image sized like the diagram", async () => {
+    const { src } = await renderMermaid("graph LR; Start-->Stop", false);
+    const svg = new DOMParser().parseFromString(decodeURIComponent(src.replace(/^data:image\/svg\+xml;charset=utf-8,/, "")), "image/svg+xml").documentElement;
+    expect([svg.getAttribute("width"), svg.getAttribute("height")]).toEqual(["240.5", "96"]);
   });
 
   it("keeps only the most recently used diagrams", async () => {
@@ -51,9 +57,9 @@ describe("renderMermaid", () => {
     for (const source of sources.slice(0, 50)) await renderMermaid(source, false);
     cachedMermaid(sources[0], false);
     await renderMermaid(sources[50], false);
-    expect(cachedMermaid(sources[0], false)).toBe(`<svg>${sources[0]}</svg>`);
+    expect(cachedMermaid(sources[0], false)).toBeDefined();
     expect(cachedMermaid(sources[1], false)).toBeUndefined();
-    expect(cachedMermaid(sources[50], false)).toBe(`<svg>${sources[50]}</svg>`);
+    expect(cachedMermaid(sources[50], false)).toBeDefined();
   });
 
   it("doesn't cache a diagram whose render finishes after local data is erased", async () => {
