@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSettings } from "./settings";
 import { matchRoutes } from "react-router";
-import { comparePath, fromBrowserPath, githubAppPath, hasBadName, isValidName, isWebUrl, toAppPath, toBrowserPath } from "./githubUrl";
+import { comparePath, fromBrowserPath, githubAppPath, hasBadName, isValidName, isWebUrl, resolveOnGitHub, toAppPath, toBrowserPath } from "./githubUrl";
 
 vi.stubGlobal("location", { origin: "http://localhost" });
 
@@ -76,6 +76,23 @@ describe("githubAppPath", () => {
   it("rejects other pages and relative links", () => {
     for (const url of ["https://github.com/cli/cli/blob/main/README.md", "https://github.com/orgs/cli/teams/core", "https://example.com/cli/cli/issues/42", "cli/cli", "/cli/cli/issues/1"]) {
       expect(githubAppPath(url)).toBeNull();
+    }
+  });
+});
+
+describe("resolveOnGitHub", () => {
+  const page = "/cli/cli/issues/12";
+
+  it("resolves relative links against the page's github.com URL", () => {
+    expect(resolveOnGitHub("/cli/cli/issues/7", page)).toBe("https://github.com/cli/cli/issues/7");
+    expect(resolveOnGitHub("rel/x", page)).toBe("https://github.com/cli/cli/issues/rel/x");
+    expect(resolveOnGitHub("../../../x", page)).toBe("https://github.com/x");
+    expect(resolveOnGitHub("//example.com/x", page)).toBe("https://example.com/x");
+  });
+
+  it("keeps absolute, fragment, and invalid links as written", () => {
+    for (const href of ["https://example.com/a?b#c", "mailto:help@example.com", "#user-content-setup", "#gh-dark-mode-only", "http://%5Bbad", "https://exa%20mple.com/"]) {
+      expect(resolveOnGitHub(href, page)).toBe(href);
     }
   });
 });

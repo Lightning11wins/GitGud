@@ -23,7 +23,7 @@ import { useNavigate } from "react-router";
 import { freshBodyHtml } from "@/api/bodyHtml";
 import { keys } from "@/api/keys";
 import { copyText } from "@/lib/clipboard";
-import { fromBrowserPath, githubAppPath, toBrowserPath } from "@/lib/githubUrl";
+import { fromBrowserPath, githubAppPath, resolveOnGitHub, toBrowserPath } from "@/lib/githubUrl";
 import { attachmentUrl, isSignedMedia, signedExpiry } from "@/lib/signedMedia";
 import { useDark } from "@/lib/theme";
 import { markdownPurify, sanitizeMarkdown } from "@/lib/trustedTypes";
@@ -41,7 +41,7 @@ markdownPurify.addHook("uponSanitizeElement", (node, data) => {
 
 markdownPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "A" && node.getAttribute("href")) {
-    const original = node.getAttribute("href")!;
+    const original = resolveOnGitHub(node.getAttribute("href")!, fromBrowserPath(location.pathname));
     // Pages GitGud shows open here on any click, even in a new tab; the header's GitHub link leaves.
     const appPath = githubAppPath(original);
     const href = (appPath && toBrowserPath(appPath)) ?? attachmentUrl(original) ?? original;
@@ -62,7 +62,10 @@ const PURIFY_CONFIG = {
   ALLOW_DATA_ATTR: false,
 };
 
-/** Sanitizes GitHub-rendered HTML, as TrustedHTML where the browser has Trusted Types. Only disabled task-list checkboxes survive as inputs. */
+/**
+ * Sanitizes GitHub-rendered HTML, as TrustedHTML where the browser has Trusted Types. Only disabled task-list checkboxes
+ * survive as inputs. Relative links resolve against the current page's GitHub URL, as they would on github.com.
+ */
 export function sanitizeHtml(html: string): TrustedHTML | string {
   return sanitizeMarkdown(html, PURIFY_CONFIG);
 }

@@ -124,3 +124,9 @@ export function isWebUrl(url: string): boolean {
 export function toGitHubUrl(appPath: string): string {
   return `https://github.com${appPath}`;
 }
+
+/** Where a link on the GitHub page for an in-app path goes: relative hrefs resolve against that page; absolute, fragment-only, and invalid ones return unchanged. */
+export function resolveOnGitHub(href: string, appPath: string): string {
+  const page = toGitHubUrl(appPath);
+  return href.startsWith("#") || URL.canParse(href) || !URL.canParse(href, page) ? href : new URL(href, page).href;
+}
