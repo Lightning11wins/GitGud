@@ -40,12 +40,19 @@ export interface BoardData extends ListData {
 
 const ACTOR = `__typename login avatarUrl(size: 40)`;
 
-const BOARD_FIELDS = `
-  mergeable
+/** Check rollup states with failing checks. */
+const FAILING_STATES = ["FAILURE", "ERROR"];
+
+/** Each check and status, which the board reads only for PRs whose rollup is failing. */
+const CHECK_DETAIL_FIELDS = `
   statusCheckRollup {
     state
     contexts(first: 100) { pageInfo { hasNextPage } nodes { ... on CheckRun { name conclusion title } ... on StatusContext { context state } } }
   }
+`;
+
+const BOARD_FIELDS = `
+  mergeable
   reviewRequests(first: 30) {
     nodes { requestedReviewer { __typename ... on User { login avatarUrl(size: 40) } ... on Bot { login avatarUrl(size: 40) } ... on Mannequin { login avatarUrl(size: 40) } ... on Team { id combinedSlug avatarUrl(size: 40) } } }
   }
@@ -70,12 +77,13 @@ export const BOARD_IDS_QUERY = gqlQuery("BoardIds", "$q: String!, $first: Int!, 
   search(type: ISSUE_ADVANCED, query: $q, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { id } }
+    nodes { ... on PullRequest { id statusCheckRollup { state } } }
   }
 `);
 
-export const BOARD_PULLS_QUERY = gqlQuery("BoardPulls", "$ids: [ID!]!", `
-  nodes(ids: $ids) { ... on PullRequest { ${PULL_ROW_FIELDS} ${BOARD_FIELDS} } }
+export const BOARD_PULLS_QUERY = gqlQuery("BoardPulls", "$ids: [ID!]!, $failing: [ID!]!", `
+  pulls: nodes(ids: $ids) { ... on PullRequest { ${PULL_ROW_FIELDS} ${BOARD_FIELDS} statusCheckRollup { state } } }
+  failing: nodes(ids: $failing) { ... on PullRequest { ${PULL_ROW_FIELDS} ${BOARD_FIELDS} ${CHECK_DETAIL_FIELDS} } }
 `);
 
 export const BOARD_STAMP_QUERY = gqlQuery("BoardStamp", "$q: String!", `
@@ -101,7 +109,7 @@ type RawEvent = { __typename: string; createdAt?: string; requestedReviewer?: { 
 
 interface RawPull extends ListItem {
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
-  statusCheckRollup: { state: string; contexts: { pageInfo: { hasNextPage: boolean }; nodes: (RawCheck | null)[] } } | null;
+  statusCheckRollup: { state: string; contexts?: { pageInfo: { hasNextPage: boolean }; nodes: (RawCheck | null)[] } } | null;
   reviewRequests: { nodes: { requestedReviewer: RawReviewer }[] };
   latestReviews: { nodes: RawReview[] };
   latestOpinionatedReviews: { nodes: RawReview[] };
@@ -154,9 +162,13 @@ function toReviews(nodes: RawReview[]): FactReview[] {
 /** Check run conclusions that don't fail a PR. */
 const PASSING_RUNS = ["SUCCESS", "NEUTRAL", "SKIPPED"];
 
-/** A check rollup's finished, unpassed check runs and failed statuses; null when it has too many to list. */
+/**
+ * A check rollup's finished, unpassed check runs and failed statuses; null when it has too many to list,
+ * or turned failing after the search that decided not to read its checks.
+ */
 function toFailingChecks(rollup: RawPull["statusCheckRollup"]): PullFacts["failingChecks"] {
   if (!rollup) return [];
+  if (!rollup.contexts) return FAILING_STATES.includes(rollup.state) ? null : [];
   if (rollup.contexts.pageInfo.hasNextPage) return null;
   return rollup.contexts.nodes.flatMap((c) => {
     if (!c) return [];
@@ -271,24 +283,32 @@ async function loadTeams(teams: Map<string, string>): Promise<Record<string, str
 }
 
 async function fetchIdsPage(search: string, after: string | null) {
-  const { search: s } = await gql<{ search: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ({ id?: string } | null)[] } }>(
+  const { search: s } = await gql<{ search: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ({ id?: string; statusCheckRollup?: { state: string } | null } | null)[] } }>(
     BOARD_IDS_QUERY,
     { q: search, first: PAGE, after },
   );
   return {
-    items: s.nodes.flatMap((n) => (n?.id ? [{ id: n.id }] : [])),
+    items: s.nodes.flatMap((n) => (n?.id ? [{ id: n.id, failing: FAILING_STATES.includes(n.statusCheckRollup?.state ?? "") }] : [])),
     total: s.issueCount,
     hasNextPage: s.pageInfo.hasNextPage,
     endCursor: s.pageInfo.endCursor,
   };
 }
 
-/** The PRs with `ids`, in order, with their board fields. */
-async function fetchPulls(ids: string[]): Promise<RawPull[]> {
-  const batches: string[][] = [];
-  for (let i = 0; i < ids.length; i += PULL_BATCH) batches.push(ids.slice(i, i + PULL_BATCH));
-  const pages = await mapLimit(batches, PULL_CONCURRENCY, async (batch) => (await gql<{ nodes: (RawPull | Record<string, never> | null)[] }>(BOARD_PULLS_QUERY, { ids: batch })).nodes);
-  return pages.flat().filter((n): n is RawPull => !!n && "id" in n);
+type SearchedPull = { id: string; failing: boolean };
+
+/** The PRs in `found`, in order, with their board fields, and their checks when `failing`. */
+async function fetchPulls(found: SearchedPull[]): Promise<RawPull[]> {
+  const batches: SearchedPull[][] = [];
+  for (let i = 0; i < found.length; i += PULL_BATCH) batches.push(found.slice(i, i + PULL_BATCH));
+  type Nodes = (RawPull | Record<string, never> | null)[];
+  const pages = await mapLimit(batches, PULL_CONCURRENCY, async (batch) => {
+    const ids = (failing: boolean) => batch.filter((p) => p.failing === failing).map((p) => p.id);
+    const data = await gql<{ pulls: Nodes; failing: Nodes }>(BOARD_PULLS_QUERY, { ids: ids(false), failing: ids(true) });
+    const byId = new Map([...data.pulls, ...data.failing].filter((n): n is RawPull => !!n && "id" in n).map((n) => [n.id, n]));
+    return batch.flatMap((p) => byId.get(p.id) ?? []);
+  });
+  return pages.flat();
 }
 
 async function fetchStamp(search: string): Promise<string> {
@@ -299,7 +319,7 @@ async function fetchStamp(search: string): Promise<string> {
 /** Loads every PR in `search`, reusing `prev`'s threads for PRs that haven't changed. */
 async function loadBoard(search: string, prev: BoardData | undefined): Promise<BoardData> {
   const page = await fetchAtLeast((after) => fetchIdsPage(search, after), Infinity);
-  const pulls = await fetchPulls(page.items.map((p) => p.id));
+  const pulls = await fetchPulls(page.items);
   const now = Date.now();
   const facts: Record<string, PullFacts> = {};
   const updatedAt: Record<string, string> = {};

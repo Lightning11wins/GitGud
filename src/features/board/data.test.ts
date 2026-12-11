@@ -94,14 +94,39 @@ function cachedBoard(readAt: number): BoardData {
 
 let gh: FakeGitHub;
 
+type Node = Omit<typeof node, "statusCheckRollup"> & { statusCheckRollup: { state: string; contexts?: unknown } | null };
+
+/** Answers the board's search with `pulls`, 100 per page, and returns check details only for PRs the board asks for them. */
+function serve(pulls: Node[]) {
+  gh.gql("BoardIds", (vars) => {
+    const start = vars.after ? 100 : 0;
+    const page = pulls.slice(start, start + 100);
+    const hasNextPage = start + 100 < pulls.length;
+    return {
+      search: {
+        issueCount: pulls.length,
+        pageInfo: { hasNextPage, endCursor: hasNextPage ? "Y3Vyc29yOjEwMA==" : null },
+        nodes: page.map((p) => ({ id: p.id, statusCheckRollup: p.statusCheckRollup && { state: p.statusCheckRollup.state } })),
+      },
+    };
+  });
+  const find = (id: string) => pulls.find((p) => p.id === id);
+  gh.gql("BoardPulls", (vars) => ({
+    pulls: (vars.ids as string[]).map((id) => {
+      const p = find(id)!;
+      return { ...p, statusCheckRollup: p.statusCheckRollup && { state: p.statusCheckRollup.state } };
+    }),
+    failing: (vars.failing as string[]).map(find),
+  }));
+}
+
 beforeEach(() => {
   gh = fakeGitHub();
   vi.stubGlobal("fetch", gh.fetch);
   auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
   queryClient.clear();
   gh.gql("BoardStamp", () => ({ search: { issueCount: 1, nodes: [{ updatedAt: UPDATED }] } }));
-  gh.gql("BoardIds", () => ({ search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ id: node.id }] } }));
-  gh.gql("BoardPulls", () => ({ nodes: [node] }));
+  serve([node]);
   // Bob resolved the thread, which leaves the PR's updatedAt alone.
   gh.gql("BoardThreads", () => ({ p0: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } }));
 });
@@ -138,11 +163,7 @@ describe("board loads", () => {
 
   it("load every PR the search finds, in search order", async () => {
     const pulls = Array.from({ length: 130 }, (_, i) => ({ ...node, id: `PR_kwDOAbc${1000 + i}`, number: 1000 + i, reviewThreads: { totalCount: 0 } }));
-    gh.gql("BoardIds", (vars) => {
-      const page = vars.after ? pulls.slice(100) : pulls.slice(0, 100);
-      return { search: { issueCount: pulls.length, pageInfo: { hasNextPage: !vars.after, endCursor: vars.after ? null : "Y3Vyc29yOjEwMA==" }, nodes: page.map((p) => ({ id: p.id })) } };
-    });
-    gh.gql("BoardPulls", (vars) => ({ nodes: (vars.ids as string[]).map((id) => pulls.find((p) => p.id === id)) }));
+    serve(pulls);
 
     const data = await load();
 
@@ -151,8 +172,7 @@ describe("board loads", () => {
 });
 
 describe("board facts", () => {
-  const withChecks = (contexts: unknown[], hasNextPage = false) =>
-    gh.gql("BoardPulls", () => ({ nodes: [{ ...node, statusCheckRollup: { state: "FAILURE", contexts: { pageInfo: { hasNextPage }, nodes: contexts } } }] }));
+  const withChecks = (contexts: unknown[], hasNextPage = false) => serve([{ ...node, statusCheckRollup: { state: "FAILURE", contexts: { pageInfo: { hasNextPage }, nodes: contexts } } }]);
 
   it("list failing check runs with their titles, and failing statuses", async () => {
     withChecks([
@@ -173,5 +193,27 @@ describe("board facts", () => {
     withChecks([{ name: "build", conclusion: "SUCCESS", title: "Build passed" }], true);
     const data = await load();
     expect(data.facts[row.id].failingChecks).toBeNull();
+  });
+
+  it("read checks only for PRs whose checks fail", async () => {
+    const checks = (state: string) => ({ state, contexts: { pageInfo: { hasNextPage: false }, nodes: [] } });
+    const passing = { ...node, reviewThreads: { totalCount: 0 }, statusCheckRollup: checks("SUCCESS") };
+    const failing = { ...passing, id: "PR_kwDOAbc043", number: 43, statusCheckRollup: checks("FAILURE") };
+    serve([passing, failing]);
+    await load();
+    expect(gh.calls("BoardPulls").map((c) => c.vars)).toEqual([{ ids: [node.id], failing: [failing.id] }]);
+  });
+
+  it("leave failing checks unknown when checks started failing after the search", async () => {
+    serve([{ ...node, statusCheckRollup: { state: "SUCCESS" } }]);
+    gh.gql("BoardPulls", () => ({ pulls: [{ ...node, statusCheckRollup: { state: "FAILURE" } }], failing: [] }));
+    const data = await load();
+    expect(data.facts[row.id]).toMatchObject({ checks: "FAILURE", failingChecks: null });
+  });
+
+  it("list no failing checks for PRs whose checks pass", async () => {
+    serve([{ ...node, statusCheckRollup: { state: "SUCCESS" } }]);
+    const data = await load();
+    expect(data.facts[row.id].failingChecks).toEqual([]);
   });
 });

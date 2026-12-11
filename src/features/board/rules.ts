@@ -44,7 +44,7 @@ export interface PullFacts {
   lastCommitAt: string | null;
   /** The head commit's check rollup state, like "SUCCESS" or "FAILURE". */
   checks: string | null;
-  /** The head commit's failing checks and statuses, with each check run's title; null when there are too many to list. */
+  /** The head commit's failing checks and statuses, with each check run's title; null when they couldn't be listed. */
   failingChecks: { name: string; title: string | null }[] | null;
   conflicting: boolean;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
