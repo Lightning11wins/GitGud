@@ -21,6 +21,7 @@ import { keys } from "@/api/keys";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Popover } from "@/components/Popover";
 import { Spinner } from "@/components/Spinner";
+import { isWebUrl } from "@/lib/githubUrl";
 import { useSecond } from "@/lib/time";
 import { fetchAllChecks, type CheckContext, type RollupState } from "./api";
 import { formatDuration } from "./util";
@@ -94,8 +95,10 @@ export function checkGroup(c: CheckContext): string {
   return c.checkSuite?.workflowRun?.workflow.name ?? c.checkSuite?.app?.name ?? "Other checks";
 }
 
+/** The page a check's Details link opens, or null when there's none or it isn't an http(s) URL, since check apps set it. */
 export function checkLink(c: CheckContext): string | null {
-  return c.__typename === "CheckRun" ? (c.detailsUrl ?? c.url) : c.targetUrl;
+  const link = c.__typename === "CheckRun" ? (c.detailsUrl ?? c.url) : c.targetUrl;
+  return link && isWebUrl(link) ? link : null;
 }
 
 /** Time since `since`, counting up each second. */

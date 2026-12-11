@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { CheckContext } from "./api";
-import { summarize } from "./checks";
+import { checkLink, summarize } from "./checks";
 
 const run = (status: string, conclusion: string | null = null) =>
   ({ __typename: "CheckRun", id: "CR_kwDOD1jqbs8AAAAfRUXXUQ", name: "build", status, conclusion }) as CheckContext;
@@ -38,5 +38,18 @@ describe("summarize", () => {
       outcome: "pending",
       detail: "1 expected, 1 successful checks",
     });
+  });
+});
+
+describe("checkLink", () => {
+  const status = (targetUrl: string) => ({ __typename: "StatusContext", id: "SC_kwDOD1jqbs8AAAAgNa8MyA", context: "ci/deploy", state: "SUCCESS", targetUrl }) as CheckContext;
+
+  it("links to web pages", () => {
+    expect(checkLink(status("https://ci.example.com/builds/412"))).toBe("https://ci.example.com/builds/412");
+  });
+
+  it("drops links that aren't http or https", () => {
+    expect(checkLink(status("javascript:alert(document.domain)"))).toBeNull();
+    expect(checkLink(status("data:text/html,<h1>Sign in to GitHub</h1>"))).toBeNull();
   });
 });
