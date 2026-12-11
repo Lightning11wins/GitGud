@@ -147,7 +147,17 @@ export function Settings() {
         </details>
       </section>
       <section className="box settings-section">
-        <h3>Storage</h3>
+        <h3>Account and data</h3>
+        <Field label="Signed in as">
+          <strong>{viewer?.login}</strong>
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={eraseData} onChange={(e) => setEraseData(e.target.checked)} />
+            Erase cached data, drafts, and API usage from this browser.
+          </label>
+          <button className="btn danger" onClick={() => signOut({ eraseData })}>
+            Sign out
+          </button>
+        </Field>
         <Field label="Cache">
           <p>
             Storage used: <strong>{usage === undefined ? "unknown" : `${(usage / 1024 / 1024).toFixed(1)} MB`}</strong>
@@ -171,19 +181,6 @@ export function Settings() {
               </button>
             )}
           </div>
-        </Field>
-      </section>
-      <section className="box settings-section">
-        <h3>Account</h3>
-        <Field label="Signed in as">
-          <strong>{viewer?.login}</strong>
-          <label className="row" style={{ gap: 6 }}>
-            <input type="checkbox" checked={eraseData} onChange={(e) => setEraseData(e.target.checked)} />
-            Erase cached data, drafts, and API usage from this browser.
-          </label>
-          <button className="btn danger" onClick={() => signOut({ eraseData })}>
-            Sign out
-          </button>
         </Field>
       </section>
       <section className="box settings-section">
