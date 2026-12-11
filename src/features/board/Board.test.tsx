@@ -164,6 +164,28 @@ describe("Board", () => {
     height.mockRestore();
   });
 
+  it("lists the viewer's wait first and reveals the parties past the first few on request", () => {
+    auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
+    const reviewers = ["bob", "carol", "dave", "erin"].map((login) => ({ reviewer: { login, avatarUrl: "" }, requestedAt: null }));
+    const p = pull(1, alice, "2026-11-01T00:00:00Z");
+    p.facts = { ...p.facts, conflicting: true, requests: reviewers };
+    shown.data = board([p]);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    render(
+      <MemoryRouter>
+        <Board owner="acme" repo="app" q="" />
+      </MemoryRouter>,
+    );
+    const who = () => [...document.querySelectorAll(".board-wait-who")].map((e) => e.textContent);
+    expect(who()[0]).toBe("You");
+    expect(who()).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "and 2 more" }));
+    expect(who().sort()).toEqual(["You", "bob", "carol", "dave", "erin"].sort());
+    expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
+    height.mockRestore();
+  });
+
   it("shows only PRs waiting on the viewer for the reasons in the address, and clears the filter", () => {
     auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
     const conflicted = pull(1, alice, "2026-11-01T00:00:00Z");

@@ -126,8 +126,8 @@ function waitedFor(since: string, now = Date.now()): string {
   return `${Math.round(min / 60 / 24)}d`;
 }
 
-/** Waits grouped by party, so each party gets one line. Party-less waits share a line. */
-function byParty(waits: Wait[]): { party: Party | null; waits: Wait[] }[] {
+/** Waits grouped by party, so each party gets one line, with `viewer`'s first. Party-less waits share a line. */
+function byParty(waits: Wait[], viewer: string): { party: Party | null; waits: Wait[] }[] {
   const groups = new Map<string, { party: Party | null; waits: Wait[] }>();
   for (const w of waits) {
     const key = w.party?.login ?? "";
@@ -135,7 +135,7 @@ function byParty(waits: Wait[]): { party: Party | null; waits: Wait[] }[] {
     if (g) g.waits.push(w);
     else groups.set(key, { party: w.party, waits: [w] });
   }
-  return [...groups.values()];
+  return [...groups.values()].sort((a, b) => +(b.party?.login === viewer) - +(a.party?.login === viewer));
 }
 
 const MAX_PARTIES = 3;
@@ -176,7 +176,9 @@ function WaitText({ wait, repo }: { wait: Wait; repo: string }) {
 
 const BoardCard = memo(function BoardCard({ card, viewer, column, highlighted }: { card: Card; viewer: string; column: Column; highlighted: boolean }) {
   const { item, waits, placement } = card;
-  const groups = byParty(column === "drafts" ? [] : waits);
+  const groups = byParty(column === "drafts" ? [] : waits, viewer);
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? groups : groups.slice(0, MAX_PARTIES);
   return (
     <div className="board-card" data-highlight={highlighted || undefined}>
       <Link className="board-card-title" to={itemPath(item)} data-row-link>
@@ -199,7 +201,7 @@ const BoardCard = memo(function BoardCard({ card, viewer, column, highlighted }:
       </div>
       {groups.length > 0 && (
         <ul className="board-waits">
-          {groups.slice(0, MAX_PARTIES).map((g) => (
+          {shown.map((g) => (
             <li key={g.party?.login ?? ""} className="board-wait">
               {g.party ? (
                 <>
@@ -219,7 +221,13 @@ const BoardCard = memo(function BoardCard({ card, viewer, column, highlighted }:
               </span>
             </li>
           ))}
-          {groups.length > MAX_PARTIES && <li className="muted board-wait">and {groups.length - MAX_PARTIES} more</li>}
+          {groups.length > shown.length && (
+            <li className="board-wait">
+              <button type="button" className="board-more" onClick={() => setExpanded(true)}>
+                and {groups.length - shown.length} more
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {column === "waiting" && item.author?.login === viewer && <span className="label board-badge">Yours</span>}

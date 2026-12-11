@@ -187,3 +187,14 @@
 .board-loading {
   grid-column: 1 / -1;
 }
+.board-more {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+}
+.board-more:hover {
+  text-decoration: underline;
+}
