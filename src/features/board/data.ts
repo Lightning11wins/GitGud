@@ -129,8 +129,12 @@ type RawThread = {
 
 /** Board searches page by the most this many PR ids. */
 const PAGE = 100;
-/** PRs whose board fields load in one request. GitHub times out requests that read many more. */
-const PULL_BATCH = 25;
+/**
+ * PRs whose board fields load in one request. GitHub times out requests that read many more, and rounds
+ * each request's cost to whole points: 21 PRs cost 2 points even when all their checks fail, 25 cost 3.
+ * Recheck with `rateLimit(dryRun: true)` after changing the fields.
+ */
+const PULL_BATCH = 21;
 /** Board field requests running at once. */
 const PULL_CONCURRENCY = 3;
 /** Cached thread facts are reread this often even when their PR's `updatedAt` hasn't changed. */
