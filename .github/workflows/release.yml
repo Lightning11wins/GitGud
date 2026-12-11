@@ -1,5 +1,6 @@
 # Publishes a GitHub Release for each pushed version tag, with a static build for deploy/apache/deploy.sh.
 # The notes list the PRs since the previous version tag, then the commits that aren't in those PRs.
+# The commits section is "Other commits" when GitHub's notes have sections of their own, otherwise "Commits".
 # The build's base path is a placeholder that deploy.sh replaces with the site's path.
 name: Release
 
@@ -42,11 +43,13 @@ jobs:
           for sha in $commits; do
             in_pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" --jq 'any(.[]; .merged_at != null)')
             if [ "$in_pr" = false ]; then
-              other+="$(git log -1 --format='- %s' "$sha")"$'\n'
+              other+="$(git log -1 --format='- %h %s' "$sha")"$'\n'
             fi
           done
           if [ -n "$other" ]; then
-            printf '\n\n## Other commits\n%s' "$other" >> notes.md
+            heading="Commits"
+            if grep -q '^## ' notes.md; then heading="Other commits"; fi
+            printf '\n\n## %s\n%s' "$heading" "$other" >> notes.md
           fi
       - name: Publish
         env:
