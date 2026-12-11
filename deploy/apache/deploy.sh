@@ -36,6 +36,15 @@ fail() {
   echo "Failed to deploy GitGud: $*" >&2
   exit 1
 }
+# Fails when a ./-relative path in $dir, or a directory on the way to it, is a symlink.
+refuse_symlinks() {
+  local path=$dir part parts
+  IFS=/ read -ra parts <<<"${1#./}"
+  for part in "${parts[@]}"; do
+    path+=/$part
+    [[ ! -L $path ]] || fail "$path is a symlink"
+  done
+}
 
 dir= base= version=
 while (($#)); do
@@ -80,6 +89,16 @@ current=$dir/.gitgud-files
 previous=$dir/.gitgud-files.previous
 (cd "$site" && find . -type f | sort) >"$work/files"
 
+# Only regular files in $dir get written or deleted.
+for file in ./.index.html.new ./.gitgud-files ./.gitgud-files.previous; do refuse_symlinks "$file"; done
+while IFS= read -r file; do refuse_symlinks "$file"; done <"$work/files"
+: >"$work/prune"
+if [[ -f $previous ]]; then comm -23 "$previous" <(sort -u "$current" "$work/files") >"$work/prune"; fi
+while IFS= read -r file; do
+  [[ $file == ./* && /$file/ != */../* ]] || fail "$previous lists $file, which isn't a ./ path inside $dir"
+  refuse_symlinks "$file"
+done <"$work/prune"
+
 # index.html goes last, so it only names assets that are already in place.
 mkdir -p "$dir"
 mv "$site/index.html" "$work/index.html"
@@ -87,9 +106,7 @@ cp -R "$site/." "$dir/"
 cp "$work/index.html" "$dir/.index.html.new"
 mv -f "$dir/.index.html.new" "$dir/index.html"
 
-if [[ -f $previous ]]; then
-  comm -23 "$previous" <(sort -u "$current" "$work/files") | while IFS= read -r file; do rm -f "$dir/$file"; done
-fi
+while IFS= read -r file; do rm -f "$dir/$file"; done <"$work/prune"
 if [[ -f $current ]]; then mv -f "$current" "$previous"; fi
 cp "$work/files" "$current"
 
