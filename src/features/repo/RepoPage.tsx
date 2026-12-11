@@ -14,10 +14,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery, type QueryKey } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
-import { CheckIcon, CodeIcon, IssueOpenedIcon, GitPullRequestIcon, ListUnorderedIcon, LockIcon, ProjectIcon, RepoIcon } from "@primer/octicons-react";
+import { CheckIcon, CodeIcon, IssueOpenedIcon, GitPullRequestIcon, LockIcon, ProjectIcon, RepoIcon } from "@primer/octicons-react";
 import { gql } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { intentHandlers, registerPathPrefetcher, speculate } from "@/api/prefetch";
@@ -40,7 +40,18 @@ const DEFAULT_Q = "is:open";
 type Kind = "issue" | "pr" | undefined;
 type View = "list" | "board";
 
-/** A list page's URL search: the search text and, for the Pull requests tab, the view. */
+interface Tab {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  kind: Kind;
+  view: View;
+  /** Open items: `undefined` while loading, `null` for a tab without a count. */
+  count: number | undefined | null;
+  hint?: string;
+}
+
+/** A list page's URL search: the search text and, for pull requests, the view. */
 function pageQuery(q: string, view: View): string {
   const params = new URLSearchParams({ ...(q !== DEFAULT_Q && { q }), ...(view === "board" && { view }) });
   return params.size ? `?${params}` : "";
@@ -167,11 +178,12 @@ export function RepoPage({ kind }: { kind?: Kind }) {
   const state = getState(q);
   const sort = getSort(q) ?? DEFAULT_SORT;
   const tabQuery = pageQuery(q, "list");
-  const tabs = [
-    { to: `/${slug}${tabQuery}`, label: "All", icon: null, kind: undefined, count: n && n.iOpen + n.pOpen },
-    { to: `/${slug}/issues${tabQuery}`, label: "Issues", icon: <IssueOpenedIcon size={16} />, kind: "issue", count: n?.iOpen },
-    { to: `/${slug}/pulls${pageQuery(q, view)}`, label: "Pull requests", icon: <GitPullRequestIcon size={16} />, kind: "pr", count: n?.pOpen },
-  ] as const;
+  const tabs: Tab[] = [
+    { to: `/${slug}${tabQuery}`, label: "All", icon: null, kind: undefined, view: "list", count: n && n.iOpen + n.pOpen },
+    { to: `/${slug}/issues${tabQuery}`, label: "Issues", icon: <IssueOpenedIcon size={16} />, kind: "issue", view: "list", count: n?.iOpen },
+    { to: `/${slug}/pulls${tabQuery}`, label: "Pull requests", icon: <GitPullRequestIcon size={16} />, kind: "pr", view: "list", count: n?.pOpen },
+    { to: `/${slug}/pulls${pageQuery(q, "board")}`, label: "Board", icon: <ProjectIcon size={16} />, kind: "pr", view: "board", count: null, hint: "Open pull requests by whose turn it is" },
+  ];
 
   return (
     <div className="repo">
@@ -196,18 +208,19 @@ export function RepoPage({ kind }: { kind?: Kind }) {
 
       <nav className="tabs" aria-label="Repository lists">
         {tabs.map((t) => (
-          <Link key={t.label} to={t.to} className={t.kind === kind ? "tab active" : "tab"}>
+          <Link key={t.label} to={t.to} className={t.kind === kind && t.view === view ? "tab active" : "tab"} {...tooltip(t.hint)}>
             {t.icon}
             {t.label}
-            {t.count !== undefined ? (
-              <span className="counter">{t.count.toLocaleString()}</span>
-            ) : (
-              counts.isFetching && (
-                <span className="counter">
-                  <Spinner size={12} label="Loading count" />
-                </span>
-              )
-            )}
+            {t.count !== null &&
+              (t.count !== undefined ? (
+                <span className="counter">{t.count.toLocaleString()}</span>
+              ) : (
+                counts.isFetching && (
+                  <span className="counter">
+                    <Spinner size={12} label="Loading count" />
+                  </span>
+                )
+              ))}
           </Link>
         ))}
         <span className="grow" />
@@ -220,16 +233,6 @@ export function RepoPage({ kind }: { kind?: Kind }) {
 
       <div className="repo-toolbar">
         <FilterInput value={q === DEFAULT_Q ? "" : q} onApply={(next) => setQ(next || DEFAULT_Q)} placeholder={DEFAULT_Q} />
-        {kind === "pr" && (
-          <div className="btn-group repo-view" role="group" aria-label="View">
-            <Link className="btn" to={pageQuery(q, "list")} replace aria-current={view === "list" ? "page" : undefined} {...tooltip("List", "label")}>
-              <ListUnorderedIcon size={16} />
-            </Link>
-            <Link className="btn" to={pageQuery(q, "board")} replace aria-current={view === "board" ? "page" : undefined} {...tooltip("Board: open pull requests by whose turn it is", "label")}>
-              <ProjectIcon size={16} />
-            </Link>
-          </div>
-        )}
         {kind !== "issue" && (
           <Link className={kind === "pr" ? "btn primary" : "btn"} to={`/${slug}/compare`}>
             New pull request

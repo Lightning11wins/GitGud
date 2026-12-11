@@ -18,7 +18,7 @@ src/
     dashboard/  home page
     owner/      /:owner user or organization repo list
     repo/       /:owner/:repo issue+PR list
-    board/      PR board (Pull requests tab, ?view=board): rules.ts decides whose turn each PR is
+    board/      PR board (Board tab, /pulls?view=board): rules.ts decides whose turn each PR is
     issue/      issue page, new issue page
     conversation/ timeline + comment rendering (issues and PR conversation tab)
     composer/   Composer (markdown editor)
