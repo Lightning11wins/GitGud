@@ -21,6 +21,7 @@ import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { ISSUE_HEADER_FIELDS, PULL_HEADER_FIELDS, SUBJECT_HEADER_FIELDS, type SubjectHeader } from "@/api/types";
 import { persistedData, queryClient } from "@/api/queryClient";
+import { reviewersOf, type Eye, type ReviewStamp } from "@/features/review/reviewing";
 import { labelNames, narrowList, PULL_STATE_FORMS } from "./localSearch";
 import { warmRows } from "./warmRows";
 
@@ -42,7 +43,7 @@ export interface CheckSummary {
   total: number;
 }
 
-/** A check run or a commit status, as `CHECKS_QUERY` selects them. */
+/** A check run or a commit status, as `EXTRAS_QUERY` selects them. */
 type RawContext = { name: string; conclusion: string | null; databaseId: number } | { context: string; state: string; createdAt: string };
 
 type RawRollup = { state: string; contexts: { nodes: (RawContext | null)[] } } | null;
@@ -75,8 +76,16 @@ export interface ListData extends Page<ListItem> {
   total: number;
 }
 
-/** Check summaries of a list's pull requests, keyed by node id. `null` means the PR has no checks. */
-export type ListChecks = Record<string, CheckSummary | null>;
+/** A pull request row's fields that load after the row, from `EXTRAS_QUERY`. */
+export interface RowExtras {
+  /** Undefined when the token can't read the check runs; null when the PR has none. */
+  checks?: CheckSummary | null;
+  /** Logins of everyone reviewing the PR (see `reviewersOf`). */
+  reviewing: string[];
+}
+
+/** The extras of a list's pull requests, keyed by node id. */
+export type ListExtras = Record<string, RowExtras>;
 
 /** Fields lists show besides the header. */
 const ROW_FIELDS = `
@@ -102,14 +111,17 @@ export const LIST_QUERY = gqlQuery("SearchList", "$q: String!, $first: Int!, $af
   }
 `);
 
-/** The same search as `LIST_QUERY`, selecting only check runs. It runs alongside it with the same cursor. */
-export const CHECKS_QUERY = gqlQuery("SearchChecks", "$q: String!, $first: Int!, $after: String", `
+/** The same search as `LIST_QUERY`, selecting check runs and who is reviewing. It runs alongside it with the same cursor. */
+export const EXTRAS_QUERY = gqlQuery("SearchExtras", "$q: String!, $first: Int!, $after: String", `
   search(type: ISSUE_ADVANCED, query: $q, first: $first, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on Issue { id }
       ... on PullRequest {
         id
+        author { login }
+        eyes: reactions(content: EYES, first: 20) { nodes { user { login } createdAt } }
+        latestReviews(first: 20) { nodes { author { login } state submittedAt } }
         statusCheckRollup {
           state
           contexts(first: 100) {
@@ -143,32 +155,44 @@ async function fetchPage(search: string, after: string | null): Promise<ListData
   };
 }
 
-/** A search result's checks: undefined for issues and for PRs whose check runs the token can't read. */
-type ChecksItem = { id: string; checks?: CheckSummary | null };
+/** A search result's extras: undefined for issues. */
+type ExtrasItem = { id: string; extras?: RowExtras };
 
-async function fetchChecksPage(search: string, after: string | null): Promise<Page<ChecksItem>> {
-  const { data, errors } = await gqlPartial<{ search: { pageInfo: PageInfo; nodes: ({ id?: string; statusCheckRollup?: RawRollup } | null)[] } }>(
-    CHECKS_QUERY,
+type RawExtras = {
+  id?: string;
+  author?: { login: string } | null;
+  eyes?: { nodes: Eye<{ login: string }>[] };
+  latestReviews?: { nodes: ReviewStamp[] };
+  statusCheckRollup?: RawRollup;
+};
+
+async function fetchExtrasPage(search: string, after: string | null): Promise<Page<ExtrasItem>> {
+  const { data, errors } = await gqlPartial<{ search: { pageInfo: PageInfo; nodes: (RawExtras | null)[] } }>(
+    EXTRAS_QUERY,
     { q: search, first: after ? NEXT_PAGE : FIRST_PAGE, after },
   );
   // Fine-grained tokens can't read check runs in repos outside their grant.
   const hidden = new Set<unknown>();
   for (const e of errors) {
-    if (e.path?.[0] !== "search" || e.path[1] !== "nodes") throw new GitHubError(`Failed to run GraphQL SearchChecks: ${e.message}`, 200, errors);
+    if (e.path?.[0] !== "search" || e.path[1] !== "nodes") throw new GitHubError(`Failed to run GraphQL SearchExtras: ${e.message}`, 200, errors);
     hidden.add(e.path[2]);
   }
   const { search: s } = data;
   return {
-    items: s.nodes.flatMap((n, i) =>
-      n?.id ? [{ id: n.id, checks: hidden.has(i) || n.statusCheckRollup === undefined ? undefined : summarizeChecks(n.statusCheckRollup) }] : [],
-    ),
+    items: s.nodes.flatMap((n, i) => {
+      if (!n?.id) return [];
+      if (!n.eyes || !n.latestReviews) return [{ id: n.id }];
+      const extras: RowExtras = { reviewing: reviewersOf(n.eyes.nodes, n.latestReviews.nodes, n.author?.login).map((r) => r.user.login) };
+      if (!hidden.has(i) && n.statusCheckRollup !== undefined) extras.checks = summarizeChecks(n.statusCheckRollup);
+      return [{ id: n.id, extras }];
+    }),
     hasNextPage: s.pageInfo.hasNextPage,
     endCursor: s.pageInfo.endCursor,
   };
 }
 
-function toChecks(items: ChecksItem[]): ListChecks {
-  return Object.fromEntries(items.flatMap((i) => (i.checks === undefined ? [] : [[i.id, i.checks]])));
+function toExtras(items: ExtrasItem[]): ListExtras {
+  return Object.fromEntries(items.flatMap((i) => (i.extras ? [[i.id, i.extras]] : [])));
 }
 
 function appendUnique<T extends { id: string }>(base: T[], more: T[]): T[] {
@@ -188,7 +212,7 @@ export async function fetchAtLeast<P extends Page<{ id: string }>>(fetch: (after
   return data;
 }
 
-/** Whether a search can include pull requests, so `CHECKS_QUERY` runs alongside it. */
+/** Whether a search can include pull requests, so `EXTRAS_QUERY` runs alongside it. */
 function hasPulls(search: string): boolean {
   return !ISSUE_TOKEN.test(search) || PR_TOKEN.test(search);
 }
@@ -198,26 +222,26 @@ function listQueryFn(queryKey: QueryKey, search: string) {
   return () => fetchAtLeast((after) => fetchPage(search, after), queryClient.getQueryData<ListData>(queryKey)?.items.length ?? 0);
 }
 
-function checksQueryFn(queryKey: QueryKey, search: string) {
+function extrasQueryFn(queryKey: QueryKey, search: string) {
   return async () => {
-    const checksKey = keys.listChecks(queryKey);
+    const extrasKey = keys.listExtras(queryKey);
     const list = queryClient.getQueryData<ListData>(queryKey) ?? (await persistedData<ListData>(queryKey));
-    const pages = await fetchAtLeast((after) => fetchChecksPage(search, after), list?.items.length ?? 0);
-    const fetched = toChecks(pages.items);
-    // Keep summaries that `loadMore` added meanwhile for rows still listed.
+    const pages = await fetchAtLeast((after) => fetchExtrasPage(search, after), list?.items.length ?? 0);
+    const fetched = toExtras(pages.items);
+    // Keep extras that `loadMore` added meanwhile for rows still listed.
     const listed = new Set(queryClient.getQueryData<ListData>(queryKey)?.items.map((i) => i.id));
-    for (const [id, c] of Object.entries(queryClient.getQueryData<ListChecks>(checksKey) ?? {})) {
+    for (const [id, c] of Object.entries(queryClient.getQueryData<ListExtras>(extrasKey) ?? {})) {
       if (!(id in fetched) && listed.has(id)) fetched[id] = c;
     }
     return fetched;
   };
 }
 
-/** Warms a search list and its check summaries, as `useSearchList` loads them. */
+/** Warms a search list and its extras, as `useSearchList` loads them. */
 export function prefetchSearchList(queryKey: QueryKey, search: string) {
   return Promise.all([
     queryClient.prefetchQuery({ queryKey, queryFn: listQueryFn(queryKey, search), staleTime: 60_000 }),
-    hasPulls(search) && queryClient.prefetchQuery({ queryKey: keys.listChecks(queryKey), queryFn: checksQueryFn(queryKey, search), staleTime: 60_000 }),
+    hasPulls(search) && queryClient.prefetchQuery({ queryKey: keys.listExtras(queryKey), queryFn: extrasQueryFn(queryKey, search), staleTime: 60_000 }),
   ]);
 }
 
@@ -277,7 +301,7 @@ export type StandIn =
   | { issues: QueryKey; pulls: QueryKey }
   | { family: QueryKey; searchOf: (key: QueryKey) => string | undefined };
 
-type Borrowed = { data: ListData; updatedAt: number; checks: ListChecks | undefined };
+type Borrowed = { data: ListData; updatedAt: number; extras: ListExtras | undefined };
 
 /** The cached list under `family` whose rows narrowed to `search` keep the most rows. */
 function narrowCached(qc: QueryClient, s: Extract<StandIn, { family: QueryKey }>, queryKey: QueryKey, search: string) {
@@ -288,7 +312,7 @@ function narrowCached(qc: QueryClient, s: Extract<StandIn, { family: QueryKey }>
     if (!data || source === undefined || q.queryHash === hashKey(queryKey)) continue;
     const narrowed = narrowList(data, source, search);
     if (narrowed && narrowed.items.length >= (best?.data.items.length ?? 0)) {
-      best = { data: narrowed, updatedAt: q.state.dataUpdatedAt, checks: qc.getQueryData<ListChecks>(keys.listChecks(q.queryKey)) };
+      best = { data: narrowed, updatedAt: q.state.dataUpdatedAt, extras: qc.getQueryData<ListExtras>(keys.listExtras(q.queryKey)) };
     }
   }
   return best;
@@ -299,20 +323,20 @@ function resolveStandIn(qc: QueryClient, s: StandIn, key: ((i: ListItem) => numb
   if ("all" in s) {
     const all = qc.getQueryState<ListData>(s.all);
     const data = kindSubset(all?.data, s.kind);
-    return data && { data, updatedAt: all!.dataUpdatedAt, checks: qc.getQueryData<ListChecks>(keys.listChecks(s.all)) };
+    return data && { data, updatedAt: all!.dataUpdatedAt, extras: qc.getQueryData<ListExtras>(keys.listExtras(s.all)) };
   }
   const issues = qc.getQueryState<ListData>(s.issues);
   const pulls = qc.getQueryState<ListData>(s.pulls);
   if (!key || !issues?.data || !pulls?.data) return undefined;
   const data = mergeKinds(issues.data, pulls.data, key);
-  const checks = { ...qc.getQueryData<ListChecks>(keys.listChecks(s.issues)), ...qc.getQueryData<ListChecks>(keys.listChecks(s.pulls)) };
-  return data && { data, updatedAt: Math.min(issues.dataUpdatedAt, pulls.dataUpdatedAt), checks };
+  const extras = { ...qc.getQueryData<ListExtras>(keys.listExtras(s.issues)), ...qc.getQueryData<ListExtras>(keys.listExtras(s.pulls)) };
+  return data && { data, updatedAt: Math.min(issues.dataUpdatedAt, pulls.dataUpdatedAt), extras };
 }
 
 /**
  * Pages of a GitHub search as one cached list. Revalidation refetches as many items as were
  * loaded, so stale rows (e.g. closed issues in an is:open list) drop out; `loadMore` appends the next page.
- * `checks` holds the pull requests' check summaries, fetched in parallel by `CHECKS_QUERY`.
+ * `extras` holds the pull requests' `RowExtras`, fetched in parallel by `EXTRAS_QUERY`.
  * `standIns` names lists whose rows show until the first fetch lands, and over older cached rows while it
  * runs; the first that has rows wins. Nothing loads while `enabled` is false.
  */
@@ -324,7 +348,7 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
   // The last `loadMore`'s list and state. Other lists show it neither as loading nor as failed.
   const [more, setMore] = useState<{ id: string; loading: boolean; error: unknown }>({ id, loading: false, error: null });
   const inFlight = useRef(new Set<string>());
-  const withChecks = hasPulls(search);
+  const withExtras = hasPulls(search);
   const order = sortKey(getSort(search));
   const borrow = () => {
     for (const s of standIns) {
@@ -340,12 +364,11 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
     enabled,
   });
 
-  const checksKey = keys.listChecks(queryKey);
-  const checks = useQuery({
-    queryKey: checksKey,
-    queryFn: checksQueryFn(queryKey, search),
-    enabled: enabled && withChecks,
-    placeholderData: () => borrow()?.checks,
+  const extras = useQuery({
+    queryKey: keys.listExtras(queryKey),
+    queryFn: extrasQueryFn(queryKey, search),
+    enabled: enabled && withExtras,
+    placeholderData: () => borrow()?.extras,
   });
 
   const loadMore = useCallback(async () => {
@@ -353,9 +376,9 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
     if (!data || !data.hasNextPage || inFlight.current.has(id)) return;
     inFlight.current.add(id);
     setMore({ id, loading: true, error: null });
-    if (withChecks) {
-      fetchChecksPage(search, data.endCursor).then(
-        (page) => qc.setQueryData<ListChecks>(keys.listChecks(queryKey), (cur) => ({ ...cur, ...toChecks(page.items) })),
+    if (withExtras) {
+      fetchExtrasPage(search, data.endCursor).then(
+        (page) => qc.setQueryData<ListExtras>(keys.listExtras(queryKey), (cur) => ({ ...cur, ...toExtras(page.items) })),
         () => {},
       );
     }
@@ -370,7 +393,7 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
     } finally {
       inFlight.current.delete(id);
     }
-  }, [qc, id, search, withChecks]);
+  }, [qc, id, search, withExtras]);
 
   const fetchedAt = query.isFetchedAfterMount && !query.isFetching && !query.isPlaceholderData ? query.dataUpdatedAt : 0;
   useEffect(() => {
@@ -386,7 +409,7 @@ export function useSearchList(queryKey: QueryKey, search: string, standIns: Stan
 
   const loadingMore = more.id === id && more.loading;
   const moreError = more.id === id ? more.error : null;
-  return { ...query, data, checks: checks.data, loadMore, loadingMore, moreError };
+  return { ...query, data, extras: extras.data, loadMore, loadingMore, moreError };
 }
 
 const KIND_TOKEN = /(^|\s)(is:(issue|pr|pull-request)|type:(issue|pr))(?=\s|$)/i;

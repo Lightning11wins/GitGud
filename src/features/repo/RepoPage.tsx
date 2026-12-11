@@ -254,7 +254,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
         <SubjectList
           search={search}
           data={list.data}
-          checks={list.checks}
+          extras={list.extras}
           isPending={list.isPending}
           isFetching={list.isFetching}
           error={list.error}

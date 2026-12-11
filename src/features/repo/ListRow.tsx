@@ -16,14 +16,15 @@
 
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { Link } from "react-router";
-import { CheckIcon, CommentIcon, DotFillIcon, GitPullRequestIcon, XIcon } from "@primer/octicons-react";
+import { CheckIcon, CommentIcon, DotFillIcon, EyeIcon, GitPullRequestIcon, XIcon } from "@primer/octicons-react";
 import { HOVER_DELAY_MS, prefetchSubject } from "@/api/prefetch";
 import { Avatar } from "@/components/Avatar";
 import { IssueLabel } from "@/components/IssueLabel";
 import { RelativeTime } from "@/components/RelativeTime";
 import { StateIcon } from "@/components/StateBadge";
 import { TitleText } from "@/components/TitleText";
-import type { CheckSummary, ListItem } from "./searchList";
+import { reviewerNames } from "@/features/review/reviewing";
+import type { ListItem, RowExtras } from "./searchList";
 import { tooltip } from "@/lib/tooltip";
 
 export const ROW_HEIGHT = 56;
@@ -58,11 +59,21 @@ function ReviewStatus({ item }: { item: ListItem }) {
   );
 }
 
-/** Ends the meta line, since check counts load after the row and must not push the rest. */
-function ChecksStatus({ item, checks }: { item: ListItem; checks?: CheckSummary | null }) {
+/** Who is reviewing and the check count. Ends the meta line, since they load after the row and must not push the rest. */
+function LateStatus({ item, extras }: { item: ListItem; extras?: RowExtras }) {
+  const checks = extras?.checks;
   const ci = checks?.total ? checkIcon(checks.state) : null;
+  const reviewing = extras?.reviewing ?? [];
   return (
     <>
+      {reviewing.length > 0 && (
+        <>
+          {" · "}
+          <span {...tooltip(`Reviewing: ${reviewing.join(", ")}`)}>
+            <EyeIcon size={12} verticalAlign="middle" /> {reviewerNames(reviewing)} reviewing
+          </span>
+        </>
+      )}
       {checks && ci && (
         <>
           {" · "}
@@ -86,8 +97,8 @@ function linkedPrColor(prs: NonNullable<ListItem["linkedPrs"]>["nodes"]): string
 
 export interface ListRowProps {
   item: ListItem;
-  /** Undefined until loaded; null when the PR has no checks. */
-  checks?: CheckSummary | null;
+  /** Undefined until loaded. */
+  extras?: RowExtras;
   showRepo?: boolean;
   active?: boolean;
   /** Show when the item was last updated, for lists sorted by it. */
@@ -95,7 +106,7 @@ export interface ListRowProps {
   style?: CSSProperties;
 }
 
-export const ListRow = memo(function ListRow({ item, checks, showRepo, active, showUpdated, style }: ListRowProps) {
+export const ListRow = memo(function ListRow({ item, extras, showRepo, active, showUpdated, style }: ListRowProps) {
   const timer = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const isPr = item.__typename === "PullRequest";
@@ -150,7 +161,7 @@ export const ListRow = memo(function ListRow({ item, checks, showRepo, active, s
               <RelativeTime date={item.updatedAt} prefix="updated" />
             </>
           )}
-          {isPr && <ChecksStatus item={item} checks={checks} />}
+          {isPr && <LateStatus item={item} extras={extras} />}
         </div>
       </div>
       <div className="lr-side">

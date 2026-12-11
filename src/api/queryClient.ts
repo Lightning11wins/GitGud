@@ -77,7 +77,7 @@ export const { hold: holdChange, holdPatch } = heldChanges;
 syncSubjects(queryClient);
 
 /** Query key roots that `restoreRecent` loads at startup: lists and their counts, which pages show first. */
-const RESTORE_ROOTS = ["repo-list", "list-checks", "repo-header", "dashboard"];
+const RESTORE_ROOTS = ["repo-list", "list-extras", "repo-header", "dashboard"];
 const RESTORE_MAX = 60;
 
 /**

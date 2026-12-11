@@ -81,6 +81,26 @@ describe("repo list search", () => {
 describe("useSearchList", () => {
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 
+  it("loads who is reviewing each pull request alongside the rows", async () => {
+    const pr = { __typename: "PullRequest", id: "PR_1", number: 1, title: "Add caching", url: "", state: "OPEN", isDraft: false, createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z", labels: { nodes: [] }, assignees: { nodes: [] }, repository: { nameWithOwner: "acme/app" }, author: { login: "carol", avatarUrl: "" }, comments: { totalCount: 0 }, reviewDecision: "REVIEW_REQUIRED", totalCommentsCount: 0 };
+    const page = (nodes: unknown[]) => ({ issueCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes });
+    github().gql("SearchList", () => ({ search: page([pr]) }));
+    github().gql("SearchExtras", () => ({
+      search: page([
+        {
+          id: "PR_1",
+          author: { login: "carol" },
+          eyes: { nodes: [{ user: { login: "alice" }, createdAt: "2026-11-03T00:00:00Z" }, { user: { login: "bob" }, createdAt: "2026-11-02T00:00:00Z" }] },
+          latestReviews: { nodes: [{ author: { login: "bob" }, state: "COMMENTED", submittedAt: "2026-11-02T12:00:00Z" }] },
+          statusCheckRollup: null,
+        },
+      ]),
+    }));
+    const q = "repo:acme/app is:pr is:open";
+    const { result } = renderHook(() => useSearchList(["repo-list", "acme", "app", q], q), { wrapper });
+    await waitFor(() => expect(result.current.extras).toEqual({ PR_1: { reviewing: ["alice"], checks: null } }));
+  });
+
   it("loads more of a new search while the previous one is still loading more", async () => {
     const repo = fakeRepo(github());
     for (let i = 0; i < 60; i++) repo.addIssue({ title: `Issue ${i}` });

@@ -18,6 +18,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ListItem } from "./searchList";
 import { SubjectList, type SubjectListProps } from "./SubjectList";
 
 afterEach(() => {
@@ -54,5 +55,12 @@ describe("SubjectList", () => {
     expect(measure.mock.calls.length).toBe(measured);
     window.dispatchEvent(new Event("resize"));
     expect(measure.mock.calls.length).toBeGreaterThan(measured);
+  });
+
+  it("shows who is reviewing a pull request", () => {
+    const pr = { __typename: "PullRequest", id: "PR_1", number: 1, title: "Add caching", url: "", state: "OPEN", isDraft: false, createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z", labels: { nodes: [] }, assignees: { nodes: [] }, repository: { nameWithOwner: "acme/app" }, author: { login: "carol", avatarUrl: "" }, comments: { totalCount: 0 }, reviewDecision: "REVIEW_REQUIRED", totalCommentsCount: 0 } satisfies ListItem;
+    const view = render(list({ data: { items: [pr], total: 1, hasNextPage: false, endCursor: null }, extras: { PR_1: { reviewing: ["alice", "bob"] } } }));
+    expect(view.getByText(/alice and bob reviewing/)).toBeTruthy();
+    expect(view.getByText(/Review required/)).toBeTruthy();
   });
 });

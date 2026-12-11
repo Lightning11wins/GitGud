@@ -27,7 +27,7 @@ export const keys = {
   /** Prefix of every `repoList` key of a repo. */
   repoLists: (owner: string, repo: string) => ["repo-list", owner, repo] as const,
   /** Check summaries for the pull requests in the list at `list`. */
-  listChecks: (list: QueryKey) => ["list-checks", ...list] as const,
+  listExtras: (list: QueryKey) => ["list-extras", ...list] as const,
   repoMeta: (owner: string, repo: string) => ["repo", owner, repo] as const,
   /** Repo header and open/closed counts for the list filter `base`. */
   repoCounts: (owner: string, repo: string, base: string) => ["repo-header", owner, repo, base] as const,

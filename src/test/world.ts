@@ -149,7 +149,7 @@ export function fakeRepo(gh: FakeGitHub, owner = "acme", name = "app") {
     const { nodes, pageInfo } = page(all, first, after);
     return { search: { issueCount: all.length, pageInfo, nodes: nodes.map(row) } };
   });
-  gh.gql("SearchChecks", ({ q, first, after }) => {
+  gh.gql("SearchExtras", ({ q, first, after }) => {
     const { nodes, pageInfo } = page(search(q), first, after);
     return { search: { pageInfo, nodes: nodes.map((i) => ({ id: i.id })) } };
   });

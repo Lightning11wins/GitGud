@@ -21,7 +21,7 @@ import { createServer } from "vite";
 
 const q = process.argv[2] ?? "is:pr is:open repo:cli/cli sort:created-desc";
 const server = await createServer({ server: { middlewareMode: true }, logLevel: "error" });
-const { LIST_QUERY, CHECKS_QUERY, summarizeChecks } = await server.ssrLoadModule("/src/features/repo/searchList.ts");
+const { LIST_QUERY, EXTRAS_QUERY, summarizeChecks } = await server.ssrLoadModule("/src/features/repo/searchList.ts");
 const { gqlDocument } = await server.ssrLoadModule("/src/api/operation.ts");
 await server.close();
 
@@ -38,7 +38,7 @@ function run(name, op) {
 }
 
 const items = run("list", LIST_QUERY);
-const checks = new Map(run("checks", CHECKS_QUERY).filter((n) => n.id).map((n) => [n.id, summarizeChecks(n.statusCheckRollup)]));
+const checks = new Map(run("extras", EXTRAS_QUERY).filter((n) => n.id).map((n) => [n.id, summarizeChecks(n.statusCheckRollup)]));
 for (const n of items) {
   const c = checks.get(n.id);
   console.log(`#${n.number}`, c ? `${c.state} ${c.passed}/${c.total}` : c === null ? "no checks" : "missing from checks");
