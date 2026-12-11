@@ -325,7 +325,7 @@ export function ReviewingNote({ pull, owner, repo }: Props) {
   const text = reviewing.length === 1 ? `${logins[0]} started reviewing ${formatRelative(new Date(reviewing[0].since))}` : `${reviewerNames(logins)} are reviewing`;
   const details = reviewing.map((r) => `${r.user.login} started reviewing ${formatRelative(new Date(r.since))}`).join("\n");
   return (
-    <span className="pull-reviewing-note truncate" {...tooltip(details)}>
+    <span className="pull-reviewing-note truncate" {...tooltip(details === text ? null : details)}>
       <EyeIcon size={12} verticalAlign="middle" /> {text}
     </span>
   );

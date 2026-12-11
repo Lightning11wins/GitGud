@@ -130,6 +130,18 @@ describe("who is reviewing", () => {
     expect(await screen.findByText(/alice started reviewing just now/)).toBeTruthy();
   });
 
+  it("describes each reviewer in the warning's tooltip only when there are several", async () => {
+    pendingReview(false);
+    const now = new Date().toISOString();
+    const bob = { ...ALICE_ACTOR, login: "bob", url: "https://github.com/bob" };
+    renderCached(pullWithEyes([{ user: ALICE_ACTOR, createdAt: now }]), (p) => <ReviewingNote pull={p} owner="acme" repo="app" />);
+    const note = await screen.findByText(/alice started reviewing/);
+    expect(note.getAttribute("aria-description")).toBeNull();
+    queryClient.setQueryData(keys.pull("acme", "app", 1), pullWithEyes([{ user: ALICE_ACTOR, createdAt: now }, { user: bob, createdAt: now }]));
+    const both = await screen.findByText(/alice and bob are reviewing/);
+    expect(both.getAttribute("aria-description")).toBe("alice started reviewing just now\nbob started reviewing just now");
+  });
+
   it("stops warning and offering the mark once the viewer has a pending review", async () => {
     pendingReview(true);
     renderCached(pullWithEyes([{ user: ALICE_ACTOR, createdAt: new Date().toISOString() }]), (p) => (
