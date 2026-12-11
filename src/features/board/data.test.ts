@@ -169,6 +169,34 @@ describe("board loads", () => {
 
     expect(data.items.map((i) => i.number)).toEqual(pulls.map((p) => p.number));
   });
+
+  it("wait out a secondary rate limit for as long as GitHub asks, then finish", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const pulls = Array.from({ length: 50 }, (_, i) => ({ ...node, id: `PR_kwDOAbc${1000 + i}`, number: 1000 + i, reviewThreads: { totalCount: 0 } }));
+      serve(pulls);
+      const limit = new Response(JSON.stringify({ message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." }), {
+        status: 403,
+        headers: { "Content-Type": "application/json", "Retry-After": "60" },
+      });
+      let limited = false;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (limited || !String(init?.body).includes("query BoardPulls")) return gh.fetch(input, init);
+        limited = true;
+        return limit;
+      });
+
+      let done = false;
+      const loading = load().then((data) => ((done = true), data));
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect((await loading).items.map((i) => i.number)).toEqual(pulls.map((p) => p.number));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("board facts", () => {

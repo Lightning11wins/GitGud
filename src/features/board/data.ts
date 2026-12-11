@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { useQuery, type QueryKey } from "@tanstack/react-query";
-import { gql, gqlPartial, mapLimit } from "@/api/client";
+import { GitHubError, gql, gqlPartial, mapLimit } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { persistedData, queryClient } from "@/api/queryClient";
@@ -135,8 +135,10 @@ const PAGE = 100;
  * Recheck with `rateLimit(dryRun: true)` after changing the fields.
  */
 const PULL_BATCH = 21;
-/** Board field requests running at once. */
+/** Board field requests running at once, until GitHub's secondary rate limit says to slow down. */
 const PULL_CONCURRENCY = 3;
+/** Times one request waits out a secondary rate limit before the load fails. */
+const LIMIT_RETRIES = 3;
 /** Cached thread facts are reread this often even when their PR's `updatedAt` hasn't changed. */
 const THREADS_RECHECK_MS = 10 * 60_000;
 /** The board reloads whole this often; in between, a stamp check skips reloads when nothing changed. */
@@ -301,18 +303,46 @@ async function fetchIdsPage(search: string, after: string | null) {
 
 type SearchedPull = { id: string; failing: boolean };
 
-/** The PRs in `found`, in order, with their board fields, and their checks when `failing`. */
+type Nodes = (RawPull | Record<string, never> | null)[];
+
+async function fetchPullBatch(batch: SearchedPull[]): Promise<RawPull[]> {
+  const ids = (failing: boolean) => batch.filter((p) => p.failing === failing).map((p) => p.id);
+  const data = await gql<{ pulls: Nodes; failing: Nodes }>(BOARD_PULLS_QUERY, { ids: ids(false), failing: ids(true) });
+  const byId = new Map([...data.pulls, ...data.failing].filter((n): n is RawPull => !!n && "id" in n).map((n) => [n.id, n]));
+  return batch.flatMap((p) => byId.get(p.id) ?? []);
+}
+
+/**
+ * The PRs in `found`, in order, with their board fields, and their checks when `failing`. On a secondary
+ * rate limit, it waits as long as GitHub asks, then loads the rest one request at a time.
+ */
 async function fetchPulls(found: SearchedPull[]): Promise<RawPull[]> {
   const batches: SearchedPull[][] = [];
   for (let i = 0; i < found.length; i += PULL_BATCH) batches.push(found.slice(i, i + PULL_BATCH));
-  type Nodes = (RawPull | Record<string, never> | null)[];
-  const pages = await mapLimit(batches, PULL_CONCURRENCY, async (batch) => {
-    const ids = (failing: boolean) => batch.filter((p) => p.failing === failing).map((p) => p.id);
-    const data = await gql<{ pulls: Nodes; failing: Nodes }>(BOARD_PULLS_QUERY, { ids: ids(false), failing: ids(true) });
-    const byId = new Map([...data.pulls, ...data.failing].filter((n): n is RawPull => !!n && "id" in n).map((n) => [n.id, n]));
-    return batch.flatMap((p) => byId.get(p.id) ?? []);
-  });
-  return pages.flat();
+  const out: RawPull[][] = [];
+  let next = 0;
+  let limited = false;
+  let failed = false;
+  const worker = async (lead: boolean) => {
+    while (next < batches.length && !failed && (lead || !limited)) {
+      const i = next++;
+      for (let waits = 0; ; waits++) {
+        try {
+          out[i] = await fetchPullBatch(batches[i]);
+          break;
+        } catch (e) {
+          if (!(e instanceof GitHubError) || e.retryAfterMs === undefined || waits === LIMIT_RETRIES) {
+            failed = true;
+            throw e;
+          }
+          limited = true;
+          await new Promise((resolve) => setTimeout(resolve, e.retryAfterMs));
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PULL_CONCURRENCY, batches.length) }, (_, i) => worker(i === 0)));
+  return out.flat();
 }
 
 async function fetchStamp(search: string): Promise<string> {

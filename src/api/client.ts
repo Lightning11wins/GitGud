@@ -24,11 +24,14 @@ export const API_BASE = "https://api.github.com";
 export class GitHubError extends Error {
   status: number;
   errors?: unknown[];
-  constructor(message: string, status: number, errors?: unknown[]) {
+  /** On a secondary rate limit, how long GitHub asks to wait before retrying, in ms. */
+  retryAfterMs?: number;
+  constructor(message: string, status: number, errors?: unknown[], retryAfterMs?: number) {
     super(message);
     this.name = "GitHubError";
     this.status = status;
     this.errors = errors;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -96,7 +99,10 @@ async function failure(res: Response, what: string, session: AuthState): Promise
     // Non-JSON error body.
   }
   const Ctor = res.status === 401 ? AuthError : GitHubError;
-  return new Ctor(`Failed to ${what}: ${message}`, res.status, errors);
+  // GitHub says to wait a minute when a secondary rate limit sends no Retry-After.
+  const retryAfter = Number(res.headers.get("retry-after"));
+  const limited = (res.status === 403 || res.status === 429) && (retryAfter > 0 || /secondary rate limit/i.test(message));
+  return new Ctor(`Failed to ${what}: ${message}`, res.status, errors, limited ? (retryAfter || 60) * 1000 : undefined);
 }
 
 export interface GqlOptions {
