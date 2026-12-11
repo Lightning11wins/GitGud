@@ -22,26 +22,9 @@ Then open http://localhost:4483. `pnpm dev` starts a dev server with hot reload.
 
 ## Share it on a network
 
-Bind to all interfaces and anyone who can reach the machine can use it, including over Tailscale or a work VPN:
+Sharing needs HTTPS: browsers let a page encrypt its stored token only over HTTPS or on `localhost`, so sign-in fails over plain HTTP at any other address.
 
-```sh
-pnpm serve --host 0.0.0.0 --port 4483
-```
-
-Each address is its own browser origin, so `http://10.0.0.5:4483` and `http://gitgud.lan:4483` keep separate tokens and caches. Pick one address and share that.
-
-### Plain HTTP or HTTPS
-
-Plain HTTP works, with two costs:
-
-- **Security:** tokens never reach the server, but the app's code does travel over the network. Anyone who can tamper with traffic between a browser and the server could inject script that reads the token. A VPN only encrypts the leg to its gateway. Use plain HTTP only on a network you trust.
-- **Features:** browsers can evict the cache under disk pressure (it can't be marked persistent), and copy buttons may not work.
-
-`localhost` counts as secure without HTTPS.
-
-### HTTPS
-
-With a certificate for the server's hostname, for example from your work's internal CA or [mkcert](https://github.com/FiloSottile/mkcert):
+With a certificate for the server's hostname, for example from your work's internal CA or [mkcert](https://github.com/FiloSottile/mkcert), bind to all interfaces and anyone who can reach the machine can use it, including over a work VPN:
 
 ```sh
 pnpm serve --host 0.0.0.0 --port 4483 --cert cert.pem --key key.pem
@@ -55,6 +38,8 @@ tailscale serve --bg --https=443 http://127.0.0.1:4483
 ```
 
 A reverse proxy like Caddy or nginx also works. The server sets a strict Content-Security-Policy and other security headers, so the proxy only needs to pass responses through.
+
+Each address is its own browser origin, so `https://10.0.0.5:4483` and `https://gitgud.lan:4483` keep separate tokens and caches. Pick one address and share that.
 
 ## Deploy on a web server
 
