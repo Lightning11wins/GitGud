@@ -150,10 +150,7 @@ export function Settings() {
         <h3>Account and data</h3>
         <Field label="Signed in as">
           <strong>{viewer?.login}</strong>
-          <label className="row" style={{ gap: 6 }}>
-            <input type="checkbox" checked={eraseData} onChange={(e) => setEraseData(e.target.checked)} />
-            Erase cached data, drafts, and API usage from this browser.
-          </label>
+          <EraseDataCheckbox checked={eraseData} onChange={setEraseData} />
           <button className="btn danger" onClick={() => signOut({ eraseData })}>
             Sign out
           </button>
@@ -210,6 +207,16 @@ export function Settings() {
         </Field>
       </section>
     </div>
+  );
+}
+
+/** The sign-out option to erase this browser's account data, passed to `signOut` as `eraseData`. */
+export function EraseDataCheckbox({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="row" style={{ gap: 6 }}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      Erase cached data, drafts, and API usage from this browser.
+    </label>
   );
 }
 

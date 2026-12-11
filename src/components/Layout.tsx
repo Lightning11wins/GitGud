@@ -33,6 +33,7 @@ import { Popover } from "./Popover";
 import { JumpBox } from "./JumpBox";
 import { RepoSwitcher } from "./RepoSwitcher";
 import { SelectMenu } from "./SelectMenu";
+import { EraseDataCheckbox } from "./Settings";
 import { tooltip } from "@/lib/tooltip";
 
 /** owner/repo from the current path, when the path is inside a repo. */
@@ -292,6 +293,7 @@ function ApiMeter() {
 function UserMenu() {
   const { viewer } = useStore(auth);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   if (!viewer) return null;
   return (
     <>
@@ -313,13 +315,43 @@ function UserMenu() {
             <Link className="select-menu-item" to="/settings" onClick={() => setAnchor(null)} style={{ color: "var(--fg)" }}>
               Settings
             </Link>
-            <button className="select-menu-item" onClick={() => signOut()}>
+            <button
+              className="select-menu-item"
+              onClick={() => {
+                setAnchor(null);
+                setSigningOut(true);
+              }}
+            >
               Sign out
             </button>
           </div>
         </Popover>
       )}
+      {signingOut && <SignOutDialog onClose={() => setSigningOut(false)} />}
     </>
+  );
+}
+
+function SignOutDialog({ onClose }: { onClose: () => void }) {
+  const [eraseData, setEraseData] = useState(true);
+  return (
+    <Dialog
+      title="Sign out"
+      onClose={onClose}
+      width={460}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn danger" autoFocus onClick={() => signOut({ eraseData })}>
+            Sign out
+          </button>
+        </>
+      }
+    >
+      <EraseDataCheckbox checked={eraseData} onChange={setEraseData} />
+    </Dialog>
   );
 }
 
