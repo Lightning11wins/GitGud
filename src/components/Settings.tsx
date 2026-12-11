@@ -26,6 +26,7 @@ import { setTheme, themePref, type ThemePref } from "@/lib/theme";
 import { useTitle } from "@/lib/useTitle";
 import { ApiUsageBars } from "./ApiUsageBars";
 import { UsageBreakdown } from "./UsageBreakdown";
+import { useVersionStatus } from "./versionStatus";
 import { tooltip } from "@/lib/tooltip";
 import "./settings.css";
 
@@ -40,6 +41,8 @@ const TAB_SIZES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const WARM_UP_TIP = "GitGud automatically starts a new hourly window as soon as the previous window ends, costing one request on each limit.";
 const PREFETCH_TIP = "GitGud loads pages you're likely to open next, like links you hover, so they open instantly. It pauses while any limit has less than 20% left.";
 
+const COMMIT_TIME: Intl.DateTimeFormatOptions = { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" };
+
 export function Settings() {
   useTitle("Settings");
   const theme = useStore(themePref);
@@ -49,6 +52,8 @@ export function Settings() {
   const [usage, setUsage] = useState<number>();
   const [persisted, setPersisted] = useState<boolean>();
   const [eraseData, setEraseData] = useState(true);
+  const version = useVersionStatus(__GITGUD_BUILD__);
+  const sha = <code>{__GITGUD_BUILD__.sha.slice(0, 7)}</code>;
 
   const refresh = () => {
     storageUsage().then(setUsage);
@@ -185,10 +190,19 @@ export function Settings() {
         <h3>Debug</h3>
         <Field label="Version">
           <span>
-            <a href={`https://github.com/Lightning11wins/gitgud/commit/${__GITGUD_COMMIT__.sha}`} target="_blank" rel="noopener noreferrer">
-              <code>{__GITGUD_COMMIT__.sha.slice(0, 7)}</code>
-            </a>
-            , committed <time dateTime={__GITGUD_COMMIT__.date}>{new Date(__GITGUD_COMMIT__.date).toLocaleString()}</time>
+            v{__GITGUD_BUILD__.version} {version.note}
+          </span>
+        </Field>
+        <Field label="Commit">
+          <span>
+            {version.published ? (
+              <a href={`https://github.com/Lightning11wins/gitgud/commit/${__GITGUD_BUILD__.sha}`} target="_blank" rel="noopener noreferrer">
+                {sha}
+              </a>
+            ) : (
+              sha
+            )}{" "}
+            (<time dateTime={__GITGUD_BUILD__.date}>{new Date(__GITGUD_BUILD__.date).toLocaleString([], COMMIT_TIME)}</time>)
           </span>
         </Field>
         <Field label="View as">

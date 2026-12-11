@@ -19,12 +19,16 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
-const [sha, date] = execFileSync("git", ["log", "-1", "--format=%H%n%cI"], { encoding: "utf8" }).trim().split("\n");
+const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim().split("\n");
+const [sha, date] = git("log", "-1", "--format=%H%n%cI");
+const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+const release = git("tag", "--points-at", "HEAD").includes(`v${version}`);
 
 export default defineConfig({
   plugins: [react()],
-  define: { __GITGUD_COMMIT__: JSON.stringify({ sha, date }) },
+  define: { __GITGUD_BUILD__: JSON.stringify({ version, release, sha, date }) },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

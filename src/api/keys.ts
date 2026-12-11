@@ -48,4 +48,8 @@ export const keys = {
   milestones: (owner: string, repo: string) => ["milestones", owner, repo] as const,
   /** The jump box's GitHub search for `text`, scoped to the repo the user is in. */
   jump: (repo: { owner: string; repo: string } | null, text: string) => ["jump", repo?.owner, repo?.repo, text] as const,
+  /** GitGud's latest release, and whether GitHub has the commit `sha`. */
+  gitgudRelease: (sha: string) => ["gitgud-release", sha] as const,
+  /** How the commit `sha` compares with GitGud's release `tag`. */
+  gitgudComparison: (tag: string, sha: string) => ["gitgud-comparison", tag, sha] as const,
 };

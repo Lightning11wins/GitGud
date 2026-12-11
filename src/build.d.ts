@@ -14,5 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-/** The commit GitGud was built from, and when it was committed (ISO 8601). */
-declare const __GITGUD_COMMIT__: { sha: string; date: string };
+/**
+ * The build's version from package.json, whether its commit is that version's release tag,
+ * and the commit and its commit time (ISO 8601).
+ */
+declare const __GITGUD_BUILD__: { version: string; release: boolean; sha: string; date: string };
