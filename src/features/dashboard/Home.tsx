@@ -16,7 +16,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ChevronRightIcon, GrabberIcon, LockIcon, PinIcon, PlusIcon, GitPullRequestIcon, RepoForkedIcon, RepoIcon } from "@primer/octicons-react";
+import { ArrowRightIcon, ChevronRightIcon, GrabberIcon, LockIcon, PinIcon, PlusIcon, GitPullRequestIcon, RepoForkedIcon, RepoIcon } from "@primer/octicons-react";
 import { mapLimit } from "@/api/client";
 import { queryClient } from "@/api/queryClient";
 import { auth } from "@/auth/token";
@@ -386,10 +386,11 @@ const OwnerSection = memo(function OwnerSection({
           <span className="home-owner-login">{owner.login}</span>
           {owner.name && owner.name !== owner.login && <span className="home-owner-name muted truncate">{owner.name}</span>}
         </button>
-        <Link className="btn invisible sm home-owner-open" to={`/${owner.login}`} {...tooltip(`Open ${owner.login}'s page`)}>
-          Open
-        </Link>
-        {owner.total !== undefined && <span className="home-owner-count muted">{plural(owner.total, "repository", "repositories")}</span>}
+        {owner.total !== undefined && (
+          <Link className="home-owner-count" to={`/${owner.login}`} {...tooltip(`Open ${owner.login}'s page`)}>
+            {plural(owner.total, "repository", "repositories")}
+          </Link>
+        )}
       </div>
       {open && <OwnerRepos login={owner.login} sort={sort} lists={lists} />}
     </section>
@@ -428,6 +429,10 @@ function OwnerRepos({ login, sort, lists }: { login: string; sort: HomePrefs["so
           {showArchived && <RepoNames login={login} repos={archived} lists={lists} archived />}
         </>
       )}
+      <Link className="home-owner-page" to={`/${login}`}>
+        Open {login}'s page
+        <ArrowRightIcon size={12} />
+      </Link>
     </div>
   );
 }

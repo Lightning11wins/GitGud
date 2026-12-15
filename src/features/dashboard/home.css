@@ -276,7 +276,7 @@ html.grabbing * {
   text-align: left;
   cursor: pointer;
 }
-/* The whole row folds the section; the page link sits above the toggle's hit area. */
+/* The whole row folds the section; the count link sits above the toggle's hit area. */
 .home-owner-toggle::after {
   content: "";
   position: absolute;
@@ -298,14 +298,33 @@ html.grabbing * {
   min-width: 0;
   font-size: 12px;
 }
-.home-owner-open {
+.home-owner-count {
   position: relative;
   z-index: 1;
   flex: none;
-}
-.home-owner-count {
+  color: var(--fg-muted);
   font-size: 12px;
   white-space: nowrap;
+}
+.home-owner-count:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.home-owner-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  margin-top: 8px;
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.home-owner-page:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+  text-decoration: none;
 }
 .home-owner-body {
   padding: 4px 8px 8px;

@@ -96,6 +96,9 @@ describe("home page", () => {
     expect(screen.queryByRole("link", { name: /old-site/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "1 archived" }));
     expect(screen.getByRole("link", { name: /old-site/ })).toBeTruthy();
+    // The repository count and the section's foot both lead to the owner's page.
+    expect(screen.getByRole("link", { name: `${REPOS.acme.length} repositories` }).getAttribute("href")).toBe("/acme");
+    expect(screen.getByRole("link", { name: "Open acme's page" }).getAttribute("href")).toBe("/acme");
     // The viewer's own section stays collapsed.
     expect(screen.queryByRole("link", { name: /dotfiles/ })).toBeNull();
 
