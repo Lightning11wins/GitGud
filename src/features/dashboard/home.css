@@ -400,7 +400,8 @@ html.grabbing * {
   color: var(--accent);
   opacity: 1;
 }
-.home-repo:is(:hover, :focus-within) .home-pin {
+/* Keyboard focus only: a clicked button keeps focus, which would leave it showing after the pointer leaves. */
+.home-repo:is(:hover, :has(:focus-visible)) .home-pin {
   opacity: 1;
 }
 .home-pin[aria-disabled="true"] {
