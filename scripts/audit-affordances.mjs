@@ -51,7 +51,8 @@ const OPEN = {
   labels: 'button[aria-label="Edit labels"]',
 };
 const DEFAULT_PAGES = [
-  { path: "/", open: [OPEN.user] },
+  { path: "/", open: [OPEN.user, ".home-owner-toggle"] },
+  { path: "/dashboard" },
   { path: `/${SB_OWNER}` },
   { path: "/microsoft" },
   { path: `/${SB}` },

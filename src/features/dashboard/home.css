@@ -1,0 +1,488 @@
+/* Work queue counts */
+.home-queues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.home-queue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  white-space: nowrap;
+}
+a.home-queue {
+  color: var(--fg-muted);
+}
+a.home-queue:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+  text-decoration: none;
+}
+.home-queue .counter {
+  color: var(--fg);
+}
+
+/* Section headings */
+.home-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin: 20px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.home-title h2 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.home-title .counter {
+  font-weight: 500;
+}
+.home-add-row,
+.home-expand-all {
+  margin-left: auto;
+  font-weight: 500;
+}
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn[aria-disabled="true"]:hover {
+  background: var(--btn-bg);
+}
+.btn-group > .btn[aria-pressed="true"] {
+  position: relative;
+  z-index: 1;
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+/* Pin slots: a fixed grid, the same column count at every width, so slots never reflow. */
+.home-pins {
+  display: grid;
+  grid-template-columns: repeat(var(--pin-cols), minmax(0, 1fr));
+  gap: 8px;
+}
+.home-tile {
+  display: flex;
+  height: 48px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.home-tile:hover {
+  background: var(--bg-hover);
+}
+.home-tile.drag-source {
+  opacity: 0.4;
+}
+.home-tile-link,
+.home-repo-link {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  border-radius: var(--radius);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+a.home-tile-link,
+a.home-repo-link {
+  color: var(--fg);
+}
+a.home-tile-link:hover,
+a.home-repo-link:hover {
+  text-decoration: none;
+}
+.home-tile-link {
+  padding: 0 12px;
+}
+.home-tile-text {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.home-tile-name {
+  font-weight: 600;
+  line-height: 20px;
+}
+.home-tile-owner {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+.home-pr-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.label.home-review {
+  flex: none;
+  height: 18px;
+  font-size: 11px;
+  background: var(--attention-subtle);
+  color: var(--attention);
+}
+.home-slot-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+/* A row with nothing pinned rests as one dashed box. During a drag it splits into its slots, at the same height. */
+.home-row-empty {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(var(--pin-cols), minmax(0, 1fr));
+  gap: inherit;
+}
+.home-row-merged {
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.home-row-merged .btn {
+  position: absolute;
+  top: 9px;
+  right: 8px;
+}
+.home-row-empty .home-slot,
+.home-pins.dropping .home-row-merged {
+  display: none;
+}
+.home-pins.dropping .home-row-empty .home-slot {
+  display: flex;
+}
+/* While dragging, every slot a repo can land on is tinted, and the one under the pointer gets a ring. */
+.home-pins.dropping .home-slot:not(.drag-source) {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+.home-pins.dropping .home-slot.drop-over {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 2px var(--accent-muted);
+}
+.home-ghost {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+  opacity: 0.9;
+}
+.home-ghost.will-unpin {
+  border-color: var(--border);
+  opacity: 0.75;
+}
+html.grabbing,
+html.grabbing * {
+  cursor: grabbing !important;
+}
+
+/* The leading icon turns into a grabber in place, so the drag handle takes no room. */
+.home-lead {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.home-lead > .home-grab {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: none;
+}
+.can-drag :is(.home-tile-link, .home-repo-link) {
+  cursor: grab;
+}
+.can-drag :is(.home-tile-link, .home-repo-link):is(:hover, :focus-visible) > .home-lead > :first-child {
+  visibility: hidden;
+}
+.can-drag :is(.home-tile-link, .home-repo-link):is(:hover, :focus-visible) > .home-lead > .home-grab {
+  display: block;
+  color: var(--fg-muted);
+}
+@media (hover: none) {
+  .can-drag .home-tile .home-lead > :first-child {
+    visibility: hidden;
+  }
+  .can-drag .home-tile .home-lead > .home-grab {
+    display: block;
+    color: var(--fg-muted);
+  }
+}
+
+/* Owners */
+.home-owners {
+  overflow: clip;
+}
+.home-owner + .home-owner {
+  border-top: 1px solid var(--border-muted);
+}
+.home-owner-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+}
+.home-owner-head:hover {
+  background: var(--bg-hover);
+}
+.home-owner-toggle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 0 0 12px;
+  border: none;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+/* The whole row folds the section; the page link sits above the toggle's hit area. */
+.home-owner-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.home-owner-toggle > svg {
+  flex: none;
+  color: var(--fg-muted);
+  transition: transform 0.1s;
+}
+.home-owner-toggle[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.home-owner-login {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.home-owner-name {
+  min-width: 0;
+  font-size: 12px;
+}
+.home-owner-open {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+.home-owner-count {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.home-owner-body {
+  padding: 4px 8px 8px;
+  border-top: 1px solid var(--border-muted);
+}
+.home-owner-loading,
+.home-owner-empty {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.home-names {
+  column-width: 216px;
+  column-gap: 8px;
+}
+.home-repo {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding-right: 2px;
+  border-radius: var(--radius);
+  break-inside: avoid;
+}
+.home-repo:hover {
+  background: var(--bg-hover);
+}
+.home-repo-link {
+  padding: 0 4px 0 8px;
+}
+.home-repo-link .home-lead > svg {
+  color: var(--fg-subtle);
+}
+.home-repo-link .home-lead > .home-mark {
+  color: var(--fg-muted);
+}
+.home-repo-name {
+  min-width: 0;
+}
+.home-names.archived .home-repo-name {
+  color: var(--fg-muted);
+}
+.home-pin {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+.home-pin:hover {
+  background: var(--neutral-hover);
+  color: var(--fg);
+}
+.home-pin[aria-pressed="true"] {
+  color: var(--accent);
+  opacity: 1;
+}
+.home-repo:is(:hover, :focus-within) .home-pin {
+  opacity: 1;
+}
+.home-pin[aria-disabled="true"] {
+  color: var(--fg-subtle);
+  cursor: not-allowed;
+}
+.home-pin[aria-disabled="true"]:hover {
+  background: none;
+}
+.home-archived-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.home-archived-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.home-archived-toggle svg {
+  transition: transform 0.1s;
+}
+.home-archived-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.home-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.home-pager .btn[aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.home-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 24px 0 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+/* Undo toast */
+.home-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 100;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  transform: translateX(-50%);
+  border-radius: var(--radius);
+  background: var(--bg-emphasis);
+  color: var(--fg-on-emphasis);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.home-toast[data-shown] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.home-toast-undo {
+  margin-left: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 1012px) {
+  .home-tile .home-pr-count {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .home-pins {
+    gap: 6px;
+  }
+  .home-tile-link {
+    gap: 6px;
+    padding: 0 6px 0 8px;
+  }
+  .home-tile-name {
+    font-size: 12px;
+  }
+  .home-tile .home-review,
+  .home-owner-name {
+    display: none;
+  }
+  .home-names {
+    column-width: 160px;
+  }
+}

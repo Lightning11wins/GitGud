@@ -24,6 +24,7 @@ import { Layout } from "./components/Layout";
 import { NotFound } from "./components/NotFound";
 import { Settings } from "./components/Settings";
 import { Dashboard } from "./features/dashboard/Dashboard";
+import { Home } from "./features/dashboard/Home";
 import { IssuePage } from "./features/issue/IssuePage";
 import { NewIssuePage } from "./features/issue/NewIssuePage";
 import { OrganizationsPage } from "./features/owner/OrganizationsPage";
@@ -49,7 +50,8 @@ export function App() {
         <UrlHashProvider>
           <Routes>
             <Route element={<Layout />}>
-              <Route index element={<Dashboard />} />
+              <Route index element={<Home />} />
+              <Route path="dashboard" element={<Dashboard />} />
               <Route path="settings" element={<Settings />} />
               <Route path="settings/organizations" element={<OrganizationsPage />} />
               <Route path=":owner" element={<OwnerPage />} />

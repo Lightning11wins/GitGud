@@ -39,6 +39,7 @@ const viewer = JSON.parse(gh("api", "user", "-q", "{login, name, avatarUrl: .ava
 
 const DEFAULT_PAGES = [
   "/",
+  "/dashboard",
   `/${SB_OWNER}`,
   `/${SB}`,
   `/${SB}/issues`,

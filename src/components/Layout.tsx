@@ -20,7 +20,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { rateLimits } from "@/api/rateLimit";
 import { auth, onEraseLocalData, signOut } from "@/auth/token";
 import { copyText } from "@/lib/clipboard";
-import { hasBadName, isValidName, repoPath, toGitHubUrl } from "@/lib/githubUrl";
+import { hasBadName, isValidName, repoPath, RESERVED_OWNERS, toGitHubUrl } from "@/lib/githubUrl";
 import { useHotkey } from "@/lib/hotkeys";
 import { settings } from "@/lib/settings";
 import { useStore } from "@/lib/store";
@@ -137,7 +137,7 @@ export function Layout() {
   useLayoutEffect(() => document.documentElement.style.setProperty("--tab-size", String(tabSize)), [tabSize]);
   const segments = pathname.split("/").filter(Boolean);
   const badName = hasBadName(pathname);
-  const owner = repo?.owner ?? (segments.length === 1 && !badName && segments[0] !== "settings" ? segments[0] : null);
+  const owner = repo?.owner ?? (segments.length === 1 && !badName && !RESERVED_OWNERS.has(segments[0].toLowerCase()) ? segments[0] : null);
   const [help, setHelp] = useState(false);
   useHotkey("?", () => setHelp(true));
   useRememberListQuery(repo ? segments : [], search);
@@ -148,7 +148,7 @@ export function Layout() {
     <>
       <header className="app-header">
         <div className="app-header-start">
-          <Link to="/" className="brand" {...tooltip("GitGud dashboard", "label")}>
+          <Link to="/" className="brand" {...tooltip("GitGud home", "label")}>
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} width={24} height={24} alt="" />
           </Link>
           {owner && (

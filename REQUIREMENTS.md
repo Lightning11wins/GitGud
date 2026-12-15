@@ -25,7 +25,9 @@ A fast replacement for GitHub's issue and PR web flows, backed by the GitHub API
 - Paste-a-GitHub-URL box. An "Open on GitHub" link on every page.
 
 ## Home
-- One dashboard merging issues and PRs: review requested, assigned, authored, mentioned, across all repos. Simple and quick to get into; may be redesigned later.
+- Get to a repository fast: every repository of the viewer and their organizations, in collapsible sections per owner (collapsed by default, remembered in the browser), sorted by last push or name. Huge lists page at 500.
+- Pinned repositories in a fixed grid of 3 columns and up to 4 rows the user adds and removes. Repositories are dragged into slots; tiles are dragged to rearrange or out to unpin (with Undo), or moved with Alt+arrows and unpinned with Delete.
+- Counts of the viewer's work queues (reviews requested, their open PRs, assigned, mentions), each linking to `/dashboard`: one list merging issues and PRs across all repos, with those filters.
 
 ## Repo page
 - Combined, filterable issues + PRs list for the repo (GitHub search syntax). Code/README links go to github.com.

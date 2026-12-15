@@ -15,7 +15,7 @@ src/
   lib/          store (tiny observable), hotkeys, tooltip, drafts, theme, settings, time, githubUrl
   styles/       base.css (Primer-like tokens + primitives), markdown.css
   features/
-    dashboard/  home page
+    dashboard/  home page (pinned and listed repositories) and /dashboard (issues and PRs involving the viewer)
     owner/      /:owner user or organization repo list
     repo/       /:owner/:repo issue+PR list
     board/      PR board (Board tab, /pulls?view=board): rules.ts decides whose turn each PR is
