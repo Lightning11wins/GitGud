@@ -192,7 +192,7 @@ export function Layout() {
           <UserMenu />
         </div>
       </header>
-      <main className={`app-main ${wide ? "wide" : ""}`}>
+      <main className={`app-main ${wide ? "wide" : ""} ${onBoard ? "fill" : ""}`}>
         <ErrorBoundary resetKey={pathname}>{badName ? <NotFound /> : <Outlet />}</ErrorBoundary>
       </main>
       {help && <ShortcutsDialog onClose={() => setHelp(false)} />}

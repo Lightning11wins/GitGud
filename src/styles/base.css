@@ -399,6 +399,13 @@ textarea {
 .app-main.wide {
   max-width: none;
 }
+/* A page that fits the viewport and scrolls its own parts, so the page itself never scrolls. */
+.app-main.fill {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--header-h));
+  padding-bottom: 16px;
+}
 
 /* Inputs */
 .input {

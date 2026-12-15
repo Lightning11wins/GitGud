@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { EyeIcon, FilterIcon, GitPullRequestIcon, PersonIcon, SortDescIcon, TriangleDownIcon, XIcon } from "@primer/octicons-react";
@@ -28,7 +28,6 @@ import { settings, updateSettings, type Settings } from "@/lib/settings";
 import { useStore } from "@/lib/store";
 import { minuteTick } from "@/lib/time";
 import { tooltip } from "@/lib/tooltip";
-import { useDocumentTop } from "@/lib/useDocumentTop";
 import { itemPath } from "@/features/repo/ListRow";
 import type { ListItem } from "@/features/repo/searchList";
 import { useBoards, useBoardView, useCachedBoard, type BoardView } from "./data";
@@ -505,8 +504,6 @@ export function Board({ repos, q, filters }: BoardProps) {
     }
     return false;
   };
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const top = useDocumentTop(bodyRef);
   const grid = shown ? COLUMNS.map((c) => (collapse(c) ? "minmax(var(--board-strip), max-content)" : "minmax(200px, 1fr)")).join(" ") : undefined;
 
   return (
@@ -547,7 +544,7 @@ export function Board({ repos, q, filters }: BoardProps) {
           ),
       )}
       <FindCard.Provider value={findCard}>
-        <div ref={bodyRef} className="board-cols" style={{ "--board-top": `${top}px`, gridTemplateColumns: grid } as CSSProperties}>
+        <div className="board-cols" style={{ gridTemplateColumns: grid }}>
           {!repos.length ? (
             <div className="blankslate board-loading">No repositories chosen. Pick some with the Repositories menu, or pin some on the home page.</div>
           ) : shown
