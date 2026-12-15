@@ -144,6 +144,9 @@
   align-self: stretch;
   font-size: 12px;
 }
+.board-card-number {
+  min-width: 0;
+}
 .board-card-author {
   display: inline-flex;
   align-items: center;

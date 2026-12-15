@@ -14,7 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { useQuery, type QueryKey } from "@tanstack/react-query";
+import { useRef } from "react";
+import { useQueries, useQuery, type QueryKey } from "@tanstack/react-query";
 import { GitHubError, gql, gqlPartial, mapLimit } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
@@ -417,9 +418,46 @@ export function boardQuery(owner: string, repo: string, q: string) {
   return { queryKey: key, queryFn: () => boardQueryFn(key, search) };
 }
 
-/** A repo's board data for the user's search text `q`. */
-export function useBoard(owner: string, repo: string, q: string) {
-  return useQuery(boardQuery(owner, repo, q));
+/** One repo's board, as `useBoards` returns it. */
+export interface RepoBoard {
+  /** `owner/name`. */
+  repo: string;
+  data: BoardData | undefined;
+  error: Error | null;
+  isFetching: boolean;
+  refetch: () => void;
+}
+
+/** The boards of `repos` (each `owner/name`) for the user's search text `q`, each loading on its own. */
+export function useBoards(repos: string[], q: string): RepoBoard[] {
+  const results = useQueries({
+    queries: repos.map((r) => {
+      const [owner, repo] = r.split("/");
+      return boardQuery(owner, repo, q);
+    }),
+  });
+  return results.map((r, i) => ({ repo: repos[i], data: r.data, error: r.error, isFetching: r.isFetching, refetch: () => void r.refetch() }));
+}
+
+/** What a board shows: list rows and their facts, from one repo or several. */
+export type BoardView = Pick<BoardData, "items" | "facts" | "teams">;
+
+/** `boards` as one board. */
+export function mergeBoards(boards: BoardData[]): BoardView {
+  return {
+    items: boards.flatMap((b) => b.items),
+    facts: Object.assign({}, ...boards.map((b) => b.facts)),
+    teams: Object.assign({}, ...boards.map((b) => b.teams)),
+  };
+}
+
+/** The loaded ones of `boards` as one board, the same object until one of them changes; undefined until one loads. */
+export function useBoardView(boards: RepoBoard[]): BoardView | undefined {
+  const loaded = boards.flatMap((b) => b.data ?? []);
+  const last = useRef<{ loaded: BoardData[]; view: BoardView } | null>(null);
+  if (!loaded.length) return undefined;
+  if (!last.current || last.current.loaded.length !== loaded.length || loaded.some((d, i) => d !== last.current!.loaded[i])) last.current = { loaded, view: mergeBoards(loaded) };
+  return last.current.view;
 }
 
 /** Like `useBoard`, but never loads: it shows only what an open board loaded or the cache kept. */

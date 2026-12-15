@@ -31,7 +31,7 @@ import { tooltip } from "@/lib/tooltip";
 import { useDocumentTop } from "@/lib/useDocumentTop";
 import { itemPath } from "@/features/repo/ListRow";
 import type { ListItem } from "@/features/repo/searchList";
-import { useBoard, useCachedBoard, type BoardData } from "./data";
+import { useBoards, useBoardView, useCachedBoard, type BoardView } from "./data";
 import { COLUMNS, place, waitsOf, type Column, type Dependency, type Party, type Placement, type Reason, type Wait } from "./rules";
 import "./board.css";
 
@@ -49,7 +49,7 @@ export interface ColumnOptions {
 }
 
 /** The board's cards by column, in `sort` order, with PRs others are reviewing last. */
-export function boardColumns(data: BoardData, me: Party, viewer: string, { showReviewed, sort, dependencyChecks }: ColumnOptions): Record<Column, Card[]> {
+export function boardColumns(data: BoardView, me: Party, viewer: string, { showReviewed, sort, dependencyChecks }: ColumnOptions): Record<Column, Card[]> {
   const out = Object.fromEntries(COLUMNS.map((c) => [c.id, [] as Card[]])) as Record<Column, Card[]>;
   for (const item of data.items) {
     const f = data.facts[item.id];
@@ -174,7 +174,16 @@ function WaitText({ wait, repo }: { wait: Wait; repo: string }) {
   );
 }
 
-const BoardCard = memo(function BoardCard({ card, viewer, column, highlighted }: { card: Card; viewer: string; column: Column; highlighted: boolean }) {
+interface BoardCardProps {
+  card: Card;
+  viewer: string;
+  column: Column;
+  highlighted: boolean;
+  /** Show the PR's repository name beside its number. */
+  showRepo: boolean;
+}
+
+const BoardCard = memo(function BoardCard({ card, viewer, column, highlighted, showRepo }: BoardCardProps) {
   const { item, waits, placement } = card;
   const groups = byParty(column === "drafts" ? [] : waits, viewer);
   const [expanded, setExpanded] = useState(false);
@@ -185,7 +194,9 @@ const BoardCard = memo(function BoardCard({ card, viewer, column, highlighted }:
         <TitleText text={item.title} />
       </Link>
       <div className="board-card-meta muted">
-        <span>#{item.number}</span>
+        <span className="board-card-number truncate" title={showRepo ? item.repository.nameWithOwner : undefined}>
+          {showRepo && item.repository.nameWithOwner.slice(item.repository.nameWithOwner.indexOf("/") + 1)}#{item.number}
+        </span>
         {item.author && (
           <span className="board-card-author">
             <Avatar src={item.author.avatarUrl} login={item.author.login} size={16} />
@@ -260,9 +271,11 @@ interface BoardColumnProps {
   onToggle: () => void;
   /** A card to scroll to and highlight, when it's in this column. */
   highlight: Highlight | null;
+  /** Show each card's repository name. */
+  showRepo: boolean;
 }
 
-function BoardColumn({ column, cards, viewer, collapsed, onToggle, highlight }: BoardColumnProps) {
+function BoardColumn({ column, cards, viewer, collapsed, onToggle, highlight, showRepo }: BoardColumnProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: cards.length,
@@ -294,7 +307,7 @@ function BoardColumn({ column, cards, viewer, collapsed, onToggle, highlight }: 
             <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
               {virtualizer.getVirtualItems().map((v) => (
                 <div key={v.key} ref={virtualizer.measureElement} data-index={v.index} className="board-slot" style={{ transform: `translateY(${v.start}px)` }}>
-                  <BoardCard card={cards[v.index]} viewer={viewer} column={column.id} highlighted={v.index === index} />
+                  <BoardCard card={cards[v.index]} viewer={viewer} column={column.id} highlighted={v.index === index} showRepo={showRepo} />
                 </div>
               ))}
             </div>
@@ -306,7 +319,7 @@ function BoardColumn({ column, cards, viewer, collapsed, onToggle, highlight }: 
 }
 
 /** Everyone the board's PRs involve, for "View as". */
-function people(data: BoardData | undefined, me: Party): Party[] {
+function people(data: BoardView | undefined, me: Party): Party[] {
   const found = new Map<string, Party>([[me.login, me]]);
   const add = (p: Party | null | undefined) => p && !p.isTeam && !found.has(p.login) && found.set(p.login, p);
   for (const f of Object.values(data?.facts ?? {})) {
@@ -400,7 +413,7 @@ function WaitingMenu({ columns, selected, onChange }: { columns: Record<Column, 
   );
 }
 
-function ViewAs({ data, me, viewAs, setViewAs }: { data: BoardData | undefined; me: Party; viewAs: Party | null; setViewAs: (p: Party | null) => void }) {
+function ViewAs({ data, me, viewAs, setViewAs }: { data: BoardView | undefined; me: Party; viewAs: Party | null; setViewAs: (p: Party | null) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const list = useMemo(() => people(data, me), [data, me]);
   return (
@@ -437,17 +450,17 @@ function ViewAs({ data, me, viewAs, setViewAs }: { data: BoardData | undefined; 
 
 const SHOW_REVIEWED_TIP = 'When another review is active, the PR shows under "Needs your review", not "Waiting on others"';
 
-/** A Kanban board of a repo's open pull requests matching the user's search text `q`, by whose turn each one is. */
-export function Board({ owner, repo, q }: { owner: string; repo: string; q: string }) {
+/** A Kanban board of the open pull requests in `repos` (each `owner/name`) matching the user's search text `q`, by whose turn each one is. */
+export function Board({ repos, q }: { repos: string[]; q: string }) {
   useStore(minuteTick);
-  const board = useBoard(owner, repo, q);
+  const boards = useBoards(repos, q);
+  const data = useBoardView(boards);
   const { viewer } = useStore(auth);
   const prefs = useStore(settings);
   const [viewAsParty, setViewAs] = useState<Party | null>(null);
   const me = useMemo<Party>(() => ({ login: viewer?.login ?? "", avatarUrl: viewer?.avatarUrl ?? "" }), [viewer?.login, viewer?.avatarUrl]);
   const viewAs = prefs.debugViewAs ? viewAsParty : null;
   const as = viewAs?.login ?? me.login;
-  const data = board.data;
   const columns = useMemo(
     () => data && boardColumns(data, me, as, { showReviewed: prefs.boardShowReviewed, sort: prefs.boardSort, dependencyChecks: prefs.boardDependencyChecks }),
     [data, me, as, prefs.boardShowReviewed, prefs.boardSort, prefs.boardDependencyChecks],
@@ -472,9 +485,10 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
     return () => clearTimeout(timer);
   }, [highlight]);
   const findCard = (target: string, number: number) => {
-    if (!shown || target.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return false;
+    if (!shown) return false;
+    const repo = target.toLowerCase();
     for (const c of COLUMNS) {
-      const card = shown[c.id].find((card) => card.item.number === number);
+      const card = shown[c.id].find((card) => card.item.number === number && card.item.repository.nameWithOwner.toLowerCase() === repo);
       if (!card) continue;
       if (collapse(c)) toggle(c);
       setHighlight({ id: card.item.id });
@@ -495,30 +509,38 @@ export function Board({ owner, repo, q }: { owner: string; repo: string; q: stri
         </label>
         {prefs.debugViewAs && <ViewAs data={data} me={me} viewAs={viewAs} setViewAs={setViewAs} />}
         <span className="grow" />
-        <Spinner label="Checking for updates" show={board.isFetching && !!data} />
+        <Spinner label="Checking for updates" show={boards.some((b) => b.isFetching) && !!data} />
         <WaitingMenu columns={columns} selected={waiting} onChange={setWaiting} />
         <SortMenu />
       </div>
-      {board.error && (
-        <ErrorBanner
-          error={board.error}
-          action={
-            <button className="btn sm" onClick={() => void board.refetch()}>
-              Retry
-            </button>
-          }
-        />
+      {boards.map(
+        (b) =>
+          b.error && (
+            <ErrorBanner
+              key={b.repo}
+              error={`${b.repo}: ${b.error.message}`}
+              action={
+                <button className="btn sm" onClick={b.refetch}>
+                  Retry
+                </button>
+              }
+            />
+          ),
       )}
-      {data && data.total > data.items.length && (
-        <div className="flash">
-          Showing the {data.items.length.toLocaleString()} most recently updated of {data.total.toLocaleString()} open pull requests. Narrow the search to see the rest.
-        </div>
+      {boards.map(
+        ({ repo, data }) =>
+          data &&
+          data.total > data.items.length && (
+            <div key={repo} className="flash">
+              Showing the {data.items.length.toLocaleString()} most recently updated of {data.total.toLocaleString()} open pull requests in {repo}. Narrow the search to see the rest.
+            </div>
+          ),
       )}
       <FindCard.Provider value={findCard}>
         <div ref={bodyRef} className="board-cols" style={{ "--board-top": `${top}px`, gridTemplateColumns: grid } as CSSProperties}>
           {shown
-            ? COLUMNS.map((c) => <BoardColumn key={c.id} column={c} cards={shown[c.id]} viewer={as} collapsed={collapse(c)} onToggle={() => toggle(c)} highlight={highlight} />)
-            : !board.error && (
+            ? COLUMNS.map((c) => <BoardColumn key={c.id} column={c} cards={shown[c.id]} viewer={as} collapsed={collapse(c)} onToggle={() => toggle(c)} highlight={highlight} showRepo={repos.length > 1} />)
+            : !boards.some((b) => b.error) && (
                 <div className="blankslate board-loading">
                   <Spinner size={20} label="Loading pull requests" />
                 </div>

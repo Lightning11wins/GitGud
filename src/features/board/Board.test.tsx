@@ -25,17 +25,24 @@ import { Board, boardColumns, countWaitingOnYou } from "./Board";
 import type { BoardData } from "./data";
 import { COLUMNS, type Party, type PullFacts } from "./rules";
 
-const shown = vi.hoisted(() => ({ data: undefined as BoardData | undefined }));
-vi.mock("./data", async (load) => ({ ...(await load<typeof import("./data")>()), useBoard: () => ({ data: shown.data, error: null, isFetching: false }) }));
+/** Each repo's board, by `owner/name`. */
+const shown = vi.hoisted(() => ({ data: {} as Record<string, BoardData> }));
+vi.mock("./data", async (load) => ({
+  ...(await load<typeof import("./data")>()),
+  useBoards: (repos: string[]) => repos.map((repo) => ({ repo, data: shown.data[repo], error: null, isFetching: false, refetch: () => {} })),
+}));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  shown.data = {};
+});
 
 const alice: Party = { login: "alice", avatarUrl: "https://avatars.githubusercontent.com/u/2" };
 const bob: Party = { login: "bob", avatarUrl: "https://avatars.githubusercontent.com/u/3" };
 
 /** An open PR opened at `createdAt` that no one has reviewed yet, so it waits on its author. */
-function pull(number: number, author: Party, createdAt: string, isDraft = false): { item: ListItem; facts: PullFacts } {
-  const item = { __typename: "PullRequest", id: `PR_${number}`, number, title: `Change ${number}`, state: "OPEN", createdAt, updatedAt: createdAt, isDraft, author, repository: { nameWithOwner: "acme/app" } } as unknown as ListItem;
+function pull(number: number, author: Party, createdAt: string, isDraft = false, repo = "acme/app"): { item: ListItem; facts: PullFacts } {
+  const item = { __typename: "PullRequest", id: `PR_${repo}_${number}`, number, title: `Change ${number}`, state: "OPEN", createdAt, updatedAt: createdAt, isDraft, author, repository: { nameWithOwner: repo } } as unknown as ListItem;
   const facts: PullFacts = {
     author,
     isDraft,
@@ -113,11 +120,11 @@ describe("countWaitingOnYou", () => {
 describe("Board", () => {
   it("starts with every column expanded and remembers the columns the user collapses", () => {
     auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
-    shown.data = board([pull(2, alice, "2026-11-05T00:00:00Z"), pull(4, bob, "2026-11-06T00:00:00Z")]);
+    shown.data["acme/app"] = board([pull(2, alice, "2026-11-05T00:00:00Z"), pull(4, bob, "2026-11-06T00:00:00Z")]);
     const show = () =>
       render(
         <MemoryRouter>
-          <Board owner="acme" repo="app" q="" />
+          <Board repos={["acme/app"]} q="" />
         </MemoryRouter>,
       );
     const expanded = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-expanded");
@@ -139,14 +146,14 @@ describe("Board", () => {
     auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
     const blocked = pull(1, bob, "2026-11-05T00:00:00Z");
     blocked.facts = { ...blocked.facts, checks: "FAILURE", failingChecks: [{ name: "dpulls", title: "Depends on  #2 #99" }] };
-    shown.data = board([blocked, pull(2, alice, "2026-11-06T00:00:00Z")]);
+    shown.data["acme/app"] = board([blocked, pull(2, alice, "2026-11-06T00:00:00Z")]);
     updateSettings({ boardCollapsed: ["yours"] });
     // Give columns room, so their virtualized cards render.
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     const At = () => <output aria-label="location">{useLocation().pathname}</output>;
     render(
       <MemoryRouter initialEntries={["/acme/app/pulls"]}>
-        <Board owner="acme" repo="app" q="" />
+        <Board repos={["acme/app"]} q="" />
         <At />
       </MemoryRouter>,
     );
@@ -164,16 +171,36 @@ describe("Board", () => {
     height.mockRestore();
   });
 
+  it("shows each card's repository and jumps to a dependency in another repo on the board", () => {
+    auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
+    const blocked = pull(1, alice, "2026-11-05T00:00:00Z");
+    blocked.facts = { ...blocked.facts, checks: "FAILURE", failingChecks: [{ name: "dpulls", title: "Depends on acme/lib#1" }] };
+    shown.data["acme/app"] = board([blocked]);
+    shown.data["acme/lib"] = board([pull(1, alice, "2026-11-06T00:00:00Z", false, "acme/lib")]);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    render(
+      <MemoryRouter>
+        <Board repos={["acme/app", "acme/lib"]} q="" />
+      </MemoryRouter>,
+    );
+    expect([...document.querySelectorAll(".board-card-number")].map((e) => e.textContent).sort()).toEqual(["app#1", "lib#1"]);
+
+    fireEvent.click(screen.getByRole("link", { name: "acme/lib#1" }));
+    const highlighted = document.querySelector(".board-card[data-highlight]");
+    expect(highlighted?.querySelector(".board-card-number")?.textContent).toBe("lib#1");
+    height.mockRestore();
+  });
+
   it("lists the viewer's wait first and reveals the parties past the first few on request", () => {
     auth.set({ status: "signed-in", token: "ghp_test", viewer: { login: "alice", name: "Alice", avatarUrl: "", url: "https://github.com/alice" } });
     const reviewers = ["bob", "carol", "dave", "erin"].map((login) => ({ reviewer: { login, avatarUrl: "" }, requestedAt: null }));
     const p = pull(1, alice, "2026-11-01T00:00:00Z");
     p.facts = { ...p.facts, conflicting: true, requests: reviewers };
-    shown.data = board([p]);
+    shown.data["acme/app"] = board([p]);
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     render(
       <MemoryRouter>
-        <Board owner="acme" repo="app" q="" />
+        <Board repos={["acme/app"]} q="" />
       </MemoryRouter>,
     );
     const who = () => [...document.querySelectorAll(".board-wait-who")].map((e) => e.textContent);
@@ -194,12 +221,12 @@ describe("Board", () => {
     failing.facts = { ...failing.facts, checks: "FAILURE", requests: [{ reviewer: bob, requestedAt: null }] };
     const asked = pull(3, bob, "2026-11-03T00:00:00Z");
     asked.facts = { ...asked.facts, requests: [{ reviewer: alice, requestedAt: null }] };
-    shown.data = board([conflicted, failing, asked, pull(4, bob, "2026-11-04T00:00:00Z")]);
+    shown.data["acme/app"] = board([conflicted, failing, asked, pull(4, bob, "2026-11-04T00:00:00Z")]);
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     const At = () => <output aria-label="location">{useLocation().search}</output>;
     render(
       <MemoryRouter initialEntries={["/acme/app/pulls?view=board&waiting=conflicts"]}>
-        <Board owner="acme" repo="app" q="" />
+        <Board repos={["acme/app"]} q="" />
         <At />
       </MemoryRouter>,
     );

@@ -250,7 +250,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
       {counts.error && !c && <ErrorBanner error={counts.error} action={<button className="btn sm" onClick={() => void counts.refetch()}>Retry</button>} />}
 
       {view === "board" ? (
-        <Board owner={owner} repo={repo} q={q} />
+        <Board repos={[slug]} q={q} />
       ) : (
         <SubjectList
           search={search}
