@@ -50,7 +50,7 @@ curl -fsSLO https://github.com/Lightning11wins/gitgud/releases/latest/download/d
 bash deploy.sh --dir /var/www/html/gitgud --base /gitgud/
 ```
 
-`--base` is the URL path the site is served at. `--version v0.2.0` installs that release instead of the latest. Files that only the previous release has stay until the next deploy, so pages open during an update keep working.
+`--base` is the URL path the site is served at. Each deploy saves `--dir` and `--base` to `~/.config/gitgud/deploy.conf`, so updating later needs only `bash deploy.sh`. `--version v0.2.0` installs that release instead of the latest. Files that only the previous release has stay until the next deploy, so pages open during an update keep working.
 
 [`deploy/apache/gitgud.conf`](deploy/apache/gitgud.conf) configures Apache 2.4: security headers, caching, and the app at every page URL. Other servers need the headers in `server/headers.mjs` and must serve `index.html` for paths that aren't files.
 

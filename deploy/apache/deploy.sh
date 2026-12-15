@@ -16,10 +16,12 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # Installs or updates GitGud from a GitHub Release into a directory that a static web server serves.
-# Usage: deploy.sh --dir DIR --base PATH [--version TAG]
+# Usage: deploy.sh [--dir DIR] [--base PATH] [--version TAG]
 #   --dir      where to install, e.g. /srv/www.example.org/www/projects/gitgud
 #   --base     the URL path the site is served at, e.g. /projects/gitgud/
 #   --version  a release tag like v0.2.0; defaults to the latest release
+# --dir and --base are required the first time. Each deploy saves them to $XDG_CONFIG_HOME/gitgud/deploy.conf
+# (~/.config by default), and later runs reuse what's saved there unless given new ones.
 # Files only the previous release had stay until the next deploy, so pages open during an update keep working.
 # Needs bash, curl, tar, and coreutils.
 set -euo pipefail
@@ -29,7 +31,8 @@ REPO=Lightning11wins/gitgud
 PLACEHOLDER=/__GITGUD_BASE__/
 
 usage() {
-  echo "Usage: $0 --dir DIR --base PATH [--version TAG]" >&2
+  echo "Usage: $0 [--dir DIR] [--base PATH] [--version TAG]" >&2
+  echo "--dir and --base are required until a deploy saves them to $config" >&2
   exit 2
 }
 fail() {
@@ -46,7 +49,17 @@ refuse_symlinks() {
   done
 }
 
+config=${XDG_CONFIG_HOME:-$HOME/.config}/gitgud/deploy.conf
 dir= base= version=
+if [[ -f $config ]]; then
+  while IFS= read -r line; do
+    case $line in
+      dir=*) dir=${line#dir=} ;;
+      base=*) base=${line#base=} ;;
+      *) fail "$config has an unknown line: $line" ;;
+    esac
+  done <"$config"
+fi
 while (($#)); do
   (($# >= 2)) || usage
   case $1 in
@@ -58,6 +71,8 @@ while (($#)); do
   shift 2
 done
 [[ -n $dir && -n $base ]] || usage
+dir=$(realpath -ms -- "$dir")
+[[ $dir != *$'\n'* ]] || fail "--dir can't contain a newline (got $dir)"
 [[ $base == */ ]] || base+=/
 [[ $base =~ ^/([A-Za-z0-9._~-]+/)*$ ]] || fail "--base must be a URL path like /projects/gitgud/ (got $base)"
 
@@ -109,5 +124,8 @@ mv -f "$dir/.index.html.new" "$dir/index.html"
 while IFS= read -r file; do rm -f "$dir/$file"; done <"$work/prune"
 if [[ -f $current ]]; then mv -f "$current" "$previous"; fi
 cp "$work/files" "$current"
+
+mkdir -p "${config%/*}"
+printf 'dir=%s\nbase=%s\n' "$dir" "$base" >"$config"
 
 echo "Deployed GitGud $version to $dir, served at $base"
