@@ -47,7 +47,7 @@ function facts(over: Partial<PullFacts> = {}): PullFacts {
 }
 
 const review = (author: Party, state: FactReview["state"], submittedAt: string): FactReview => ({ author, state, submittedAt });
-const thread = (opener: Party, last: Party, createdAt: string, pending = false) => ({ opener, last: { author: last, createdAt, pending } });
+const thread = (opener: Party, last: Party, createdAt: string, pending = false, thumbsUp: string[] = []) => ({ opener, last: { author: last, createdAt, pending, thumbsUp } });
 const opts: PlaceOptions = { showReviewed: false, teamMembers: {} };
 const DEPENDENCY_CHECKS = ["dpulls"];
 
@@ -121,6 +121,22 @@ describe("waitsOf", () => {
       { party: alice, reason: "threads", since: "2026-11-03T00:00:00Z", count: 2 },
       { party: bob, reason: "replies", since: "2026-11-04T00:00:00Z", count: 1 },
     ]);
+  });
+
+  it("counts the author's 👍 on a thread's last comment as their reply", () => {
+    const f = facts({
+      threads: [thread(bob, bob, "2026-11-03T00:00:00Z", false, ["carol", "alice"])],
+      latestReviews: [review(bob, "COMMENTED", "2026-11-03T00:00:00Z")],
+    });
+    expect(waitsOf(f, carol, DEPENDENCY_CHECKS)).toEqual([{ party: bob, reason: "replies", since: "2026-11-03T00:00:00Z", count: 1 }]);
+  });
+
+  it("keeps waiting on a reviewer who gave the author's reply a 👍 until they resolve the thread", () => {
+    const f = facts({
+      threads: [thread(bob, alice, "2026-11-04T00:00:00Z", false, ["bob"])],
+      latestReviews: [review(bob, "COMMENTED", "2026-11-03T00:00:00Z")],
+    });
+    expect(waiting(f)).toEqual([["bob", "replies"]]);
   });
 
   it("skips threads whose last comment is still pending", () => {

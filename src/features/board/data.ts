@@ -20,7 +20,8 @@ import { GitHubError, gql, gqlPartial, mapLimit } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
 import { keys } from "@/api/keys";
 import { persistedData, queryClient } from "@/api/queryClient";
-import type { ReviewThread } from "@/api/types";
+import type { ReviewComment, ReviewThread } from "@/api/types";
+import { auth } from "@/auth/token";
 import { fetchReviewThreads } from "@/features/review/threads";
 import { buildSearch, fetchAtLeast, PULL_ROW_FIELDS, setSort, setState, type ListData, type ListItem } from "@/features/repo/searchList";
 import type { FactReview, FactThread, Party, PullFacts } from "./rules";
@@ -91,11 +92,11 @@ export const BOARD_STAMP_QUERY = gqlQuery("BoardStamp", "$q: String!", `
   search(type: ISSUE_ADVANCED, query: $q, first: 1) { issueCount nodes { ... on PullRequest { updatedAt } } }
 `);
 
-/** Thread fields the rules read: resolution, the opener, and the latest comment. */
+/** Thread fields the rules read: resolution, the opener, and the latest comment with its 👍 reactions. */
 export const THREAD_FACT_FIELDS = `
   isResolved
   opener: comments(first: 1) { nodes { author { ${ACTOR} } } }
-  latest: comments(last: 1) { nodes { author { ${ACTOR} } createdAt state } }
+  latest: comments(last: 1) { nodes { author { ${ACTOR} } createdAt state thumbsUp: reactions(content: THUMBS_UP, first: 10) { nodes { user { login } } } } }
 `;
 
 export const TEAM_MEMBERS_QUERY = gqlQuery("BoardTeams", "$ids: [ID!]!", `
@@ -125,8 +126,9 @@ interface RawPull extends ListItem {
 type RawThread = {
   isResolved: boolean;
   opener: { nodes: { author: RawActor }[] };
-  latest: { nodes: { author: RawActor; createdAt: string; state: "PENDING" | "SUBMITTED" }[] };
+  latest: { nodes: RawLatest[] };
 };
+type RawLatest = { author: RawActor; createdAt: string; state: "PENDING" | "SUBMITTED"; thumbsUp: { nodes: { user: { login: string } | null }[] } };
 
 /** Board searches page by the most this many PR ids. */
 const PAGE = 100;
@@ -223,13 +225,25 @@ function toRow(p: RawPull): ListItem {
   return row;
 }
 
-function toThread(opener: RawActor | undefined, last: { author: RawActor; createdAt: string; state: string } | undefined): FactThread[] {
-  return last ? [{ opener: toParty(opener), last: { author: toParty(last.author), createdAt: last.createdAt, pending: last.state === "PENDING" } }] : [];
+function toThread(opener: RawActor | undefined, last: { author: RawActor; createdAt: string; state: string } | undefined, thumbsUp: string[]): FactThread[] {
+  return last ? [{ opener: toParty(opener), last: { author: toParty(last.author), createdAt: last.createdAt, pending: last.state === "PENDING", thumbsUp } }] : [];
+}
+
+/** Logins that reacted 👍 to a comment the PR page caches, whose reactor list can leave out the viewer. */
+function cachedThumbsUp(c: ReviewComment | undefined): string[] {
+  const group = c?.reactionGroups.find((g) => g.content === "THUMBS_UP");
+  if (!group) return [];
+  const logins = group.reactors.nodes.flatMap((n) => (n?.login ? [n.login] : []));
+  const viewer = auth.get().viewer?.login;
+  return group.viewerHasReacted && viewer && !logins.includes(viewer) ? [...logins, viewer] : logins;
 }
 
 /** Unresolved threads' facts from the review threads the PR page caches. */
 function fromReviewThreads(threads: ReviewThread[]): FactThread[] {
-  return threads.filter((t) => !t.isResolved).flatMap((t) => toThread(t.comments.nodes[0]?.author, t.comments.nodes[t.comments.nodes.length - 1]));
+  return threads.filter((t) => !t.isResolved).flatMap((t) => {
+    const last = t.comments.nodes[t.comments.nodes.length - 1];
+    return toThread(t.comments.nodes[0]?.author, last, cachedThumbsUp(last));
+  });
 }
 
 type ThreadsPull = { id: string; owner: string; repo: string; number: number; count: number };
@@ -287,7 +301,10 @@ async function fetchThreadBatch(pulls: ThreadsPull[]): Promise<Record<string, Fa
     pulls.map((p, i) => {
       const threads = data[`p${i}`]?.reviewThreads;
       if (!threads || threads.pageInfo.hasNextPage) return [p.id, undefined];
-      return [p.id, threads.nodes.filter((t): t is RawThread => !!t && !t.isResolved).flatMap((t) => toThread(t.opener.nodes[0]?.author, t.latest.nodes[0]))];
+      return [p.id, threads.nodes.filter((t): t is RawThread => !!t && !t.isResolved).flatMap((t) => {
+        const last = t.latest.nodes[0];
+        return toThread(t.opener.nodes[0]?.author, last, last?.thumbsUp.nodes.flatMap((r) => (r.user ? [r.user.login] : [])) ?? []);
+      })];
     }),
   );
 }

@@ -32,6 +32,7 @@ vi.mock("idb-keyval", () => ({
 
 const { auth } = await import("@/auth/token");
 const { queryClient } = await import("@/api/queryClient");
+const { keys } = await import("@/api/keys");
 const { boardQuery } = await import("./data");
 type BoardData = import("./data").BoardData;
 
@@ -76,7 +77,7 @@ const node = {
 };
 
 /** Bob's thread on the PR, still unresolved when the board last read it. */
-const openThread: PullFacts["threads"] = [{ opener: bob, last: { author: bob, createdAt: "2026-12-01T09:00:00Z", pending: false } }];
+const openThread: PullFacts["threads"] = [{ opener: bob, last: { author: bob, createdAt: "2026-12-01T09:00:00Z", pending: false, thumbsUp: [] } }];
 
 function cachedBoard(readAt: number): BoardData {
   return {
@@ -159,6 +160,43 @@ describe("board loads", () => {
     expect(gh.calls("BoardStamp")).toHaveLength(1);
     expect(gh.calls("BoardPulls")).toHaveLength(0);
     expect(data.facts[row.id].threads).toEqual(openThread);
+  });
+
+  it("read who gave each thread's last comment a 👍", async () => {
+    const actor = (p: typeof bob) => ({ __typename: "User", ...p });
+    gh.gql("BoardThreads", () => ({
+      p0: {
+        reviewThreads: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            {
+              isResolved: false,
+              opener: { nodes: [{ author: actor(bob) }] },
+              latest: { nodes: [{ author: actor(bob), createdAt: "2026-12-01T09:00:00Z", state: "SUBMITTED", thumbsUp: { nodes: [{ user: { login: "alice" } }, { user: null }] } }] },
+            },
+          ],
+        },
+      },
+    }));
+
+    const data = await load();
+
+    expect(data.facts[row.id].threads[0].last.thumbsUp).toEqual(["alice"]);
+  });
+
+  it("count the viewer's 👍 in threads the PR page cached, whose reactor lists leave the viewer out", async () => {
+    const comment = {
+      author: bob,
+      createdAt: "2026-12-01T09:00:00Z",
+      state: "SUBMITTED",
+      reactionGroups: [{ content: "THUMBS_UP", viewerHasReacted: true, reactors: { totalCount: 1, nodes: [] } }],
+    };
+    queryClient.setQueryData(keys.reviewThreads(OWNER, REPO, row.number), [{ isResolved: false, comments: { totalCount: 1, nodes: [comment] } }]);
+
+    const data = await load();
+
+    expect(gh.calls("BoardThreads")).toHaveLength(0);
+    expect(data.facts[row.id].threads[0].last.thumbsUp).toEqual(["alice"]);
   });
 
   it("load every PR the search finds, in search order", async () => {

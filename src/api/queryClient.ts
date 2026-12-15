@@ -25,7 +25,7 @@ import { syncSubjects } from "./subjects";
 const cacheDb = createStore("gitgud-cache", "queries");
 
 /** Bump to discard every persisted query after a breaking change to cached data shapes. */
-const CACHE_VERSION = "3";
+const CACHE_VERSION = "4";
 const MAX_AGE_MS = 1000 * 60 * 60 * 24 * 30;
 /** Data this recent, like a prefetch just before a click, needs no refetch on mount. */
 export const FRESH_MS = 10_000;

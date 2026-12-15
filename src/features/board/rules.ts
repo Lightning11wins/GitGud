@@ -30,10 +30,11 @@ export interface FactReview {
   submittedAt: string;
 }
 
-/** An unresolved review thread: who opened it and who posted last. */
+/** An unresolved review thread: who opened it, who posted last, and who gave that comment a 👍. */
 export interface FactThread {
   opener: Party | null;
-  last: { author: Party | null; createdAt: string; pending: boolean };
+  /** `thumbsUp` lists the logins of the first 10 users who reacted 👍. */
+  last: { author: Party | null; createdAt: string; pending: boolean; thumbsUp: string[] };
 }
 
 /** What the board knows about an open pull request, besides its list row. */
@@ -123,7 +124,7 @@ export function dependenciesOf(f: PullFacts, dependencyChecks: string[]): Depend
  * Who a PR waits on and why. `me` is the signed-in user, whose unsubmitted review (`pendingReviewAt`)
  * only they can see. Rules, in order: a draft waits on its author alone. Then it waits on requested
  * reviewers, anyone reviewing (a 👀 on the description newer than their last review), whoever didn't
- * post last in each unresolved thread, reviewers who requested changes (or the author, until they push
+ * post last in each unresolved thread (the author's 👍 on the last comment counts as their reply), reviewers who requested changes (or the author, until they push
  * or comment), and the author for failing checks or conflicts. When none of those apply, it waits on
  * every approver except bots to merge it, or else on the author. An unsubmitted review by `me` on their
  * own PR also waits on them, whatever else the PR waits on.
@@ -169,7 +170,7 @@ export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wa
   for (const t of f.threads) {
     if (t.last.pending) continue;
     const last = t.last.author;
-    if (last && last.login === author) {
+    if ((last && last.login === author) || (author && t.last.thumbsUp.includes(author))) {
       if (t.opener && t.opener.login !== author) {
         add(t.opener, "replies", t.last.createdAt, 1);
         inThreads.add(t.opener.login);
