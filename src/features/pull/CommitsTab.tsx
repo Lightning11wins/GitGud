@@ -16,7 +16,7 @@
 
 import { EllipsisIcon, GitCommitIcon } from "@primer/octicons-react";
 import { useQuery } from "@tanstack/react-query";
-import { memo, useMemo, useState } from "react";
+import { memo, useState } from "react";
 import { Link } from "react-router";
 import { Avatar } from "@/components/Avatar";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -43,14 +43,14 @@ export function CommitAuthors({ commit }: { commit: Pick<PullCommit, "authors"> 
   );
 }
 
-/** The PR a commit list belongs to; its check icons open the commit's checks. */
-export interface CommitListPull {
+/** The repository a commit list belongs to, and the PR number, if any, whose checks its check icons open. */
+interface CommitListSource {
   owner: string;
   repo: string;
-  number: number;
+  number?: number;
 }
 
-export const CommitRow = memo(function CommitRow({ commit, to, pull }: { commit: PullCommit; to?: string; pull?: CommitListPull }) {
+export const CommitRow = memo(function CommitRow({ commit, to, owner, repo, number }: { commit: PullCommit; to?: string } & CommitListSource) {
   const [open, setOpen] = useState(false);
   const outcome = rollupOutcome(commit.statusCheckRollup?.state);
   return (
@@ -79,8 +79,8 @@ export const CommitRow = memo(function CommitRow({ commit, to, pull }: { commit:
               committed <RelativeTime date={commit.committedDate} />
             </span>
             {outcome &&
-              (pull ? (
-                <CommitChecksButton {...pull} oid={commit.oid}>
+              (number !== undefined ? (
+                <CommitChecksButton owner={owner} repo={repo} number={number} oid={commit.oid}>
                   <OutcomeIcon outcome={outcome} size={14} />
                 </CommitChecksButton>
               ) : (
@@ -88,7 +88,7 @@ export const CommitRow = memo(function CommitRow({ commit, to, pull }: { commit:
               ))}
           </div>
         </div>
-        {pull && <SignatureLabel signature={commit.signature} owner={pull.owner} repo={pull.repo} oid={commit.oid} />}
+        <SignatureLabel signature={commit.signature} owner={owner} repo={repo} oid={commit.oid} />
         <span className="commit-sha">
           <CopyButton text={commit.oid} label="Copy full SHA" />
           {to ? (
@@ -108,7 +108,7 @@ export const CommitRow = memo(function CommitRow({ commit, to, pull }: { commit:
 });
 
 /** Commits grouped by day under date headings, oldest first like GitHub. */
-export function CommitList({ commits, linkFor, pull }: { commits: PullCommit[]; linkFor?: (c: PullCommit) => string; pull?: CommitListPull }) {
+export function CommitList({ commits, linkFor, owner, repo, number }: { commits: PullCommit[]; linkFor?: (c: PullCommit) => string } & CommitListSource) {
   return (
     <div className="commit-list">
       {groupByDay(commits, (c) => c.committedDate).map((g) => (
@@ -118,7 +118,7 @@ export function CommitList({ commits, linkFor, pull }: { commits: PullCommit[]; 
           </h3>
           <div className="box">
             {g.items.map((c) => (
-              <CommitRow key={c.oid} commit={c} to={linkFor?.(c)} pull={pull} />
+              <CommitRow key={c.oid} commit={c} to={linkFor?.(c)} owner={owner} repo={repo} number={number} />
             ))}
           </div>
         </section>
@@ -129,7 +129,6 @@ export function CommitList({ commits, linkFor, pull }: { commits: PullCommit[]; 
 
 export function CommitsTab({ pull, owner, repo }: { pull: PullMeta; owner: string; repo: string }) {
   const q = useQuery(commitsQueryOptions(owner, repo, pull.number));
-  const listPull = useMemo(() => ({ owner, repo, number: pull.number }), [owner, repo, pull.number]);
   if (!q.data) {
     if (q.error) return <ErrorBanner error={q.error} />;
     return (
@@ -142,7 +141,7 @@ export function CommitsTab({ pull, owner, repo }: { pull: PullMeta; owner: strin
   return (
     <>
       {q.error != null && <ErrorBanner error={q.error} />}
-      <CommitList commits={q.data.commits} linkFor={(c) => base + c.oid} pull={listPull} />
+      <CommitList commits={q.data.commits} linkFor={(c) => base + c.oid} owner={owner} repo={repo} number={pull.number} />
     </>
   );
 }

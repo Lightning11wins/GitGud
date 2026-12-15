@@ -256,7 +256,7 @@ export function ComparePage({ head: headProp }: { head?: string } = {}) {
         <>
           <CompareSummary owner={owner} repo={repo} base={base!} head={head!} data={data} totalCommits={data.compare.totalCommits} />
           <div className="compare-commits">
-            <CommitList commits={data.commits} />
+            <CommitList commits={data.commits} owner={owner} repo={repo} />
           </div>
           <CompareFiles owner={owner} repo={repo} base={base!} head={head!} />
         </>
