@@ -136,8 +136,8 @@ const PAGE = 100;
  * Recheck with `rateLimit(dryRun: true)` after changing the fields.
  */
 const PULL_BATCH = 21;
-/** Board field requests running at once, until GitHub's secondary rate limit says to slow down. */
-const PULL_CONCURRENCY = 3;
+/** Board requests running at once across every board loading, until GitHub's secondary rate limit says to slow down. */
+const BOARD_CONCURRENCY = 3;
 /** Times one request waits out a secondary rate limit before the load fails. */
 const LIMIT_RETRIES = 3;
 /** Cached thread facts are reread this often even when their PR's `updatedAt` hasn't changed. */
@@ -234,15 +234,54 @@ function fromReviewThreads(threads: ReviewThread[]): FactThread[] {
 
 type ThreadsPull = { id: string; owner: string; repo: string; number: number; count: number };
 
+/** Board requests running now, across every board loading. */
+let boardRequests = 0;
+/** Set by a secondary rate limit: board requests then run one at a time until none are left. */
+let boardSlowed = false;
+/** Board requests waiting for a turn, oldest first. */
+const boardQueue: (() => void)[] = [];
+const boardLimit = () => (boardSlowed ? 1 : BOARD_CONCURRENCY);
+
+/**
+ * Runs a board request once fewer than `BOARD_CONCURRENCY` are running across every board loading.
+ * On a secondary rate limit, it waits as long as GitHub asks and retries, and board requests run one
+ * at a time until none are left.
+ */
+async function boardRequest<T>(request: () => Promise<T>): Promise<T> {
+  if (boardRequests < boardLimit() && !boardQueue.length) boardRequests++;
+  else await new Promise<void>((resolve) => boardQueue.push(resolve));
+  try {
+    for (let waits = 0; ; waits++) {
+      try {
+        return await request();
+      } catch (e) {
+        if (!(e instanceof GitHubError) || e.retryAfterMs === undefined || waits === LIMIT_RETRIES) throw e;
+        boardSlowed = true;
+        await new Promise((resolve) => setTimeout(resolve, e.retryAfterMs));
+      }
+    }
+  } finally {
+    boardRequests--;
+    // A waiter is handed its turn already counted.
+    while (boardQueue.length && boardRequests < boardLimit()) {
+      boardRequests++;
+      boardQueue.shift()!();
+    }
+    if (!boardRequests) boardSlowed = false;
+  }
+}
+
 /** Unresolved threads of several PRs, by PR id, in one request. PRs with over 100 threads come back undefined. */
 async function fetchThreadBatch(pulls: ThreadsPull[]): Promise<Record<string, FactThread[] | undefined>> {
   const parts = pulls.map(
     (p, i) => `p${i}: node(id: $id${i}) { ... on PullRequest { reviewThreads(first: ${Math.min(100, p.count)}) { pageInfo { hasNextPage } nodes { ${THREAD_FACT_FIELDS} } } } }`,
   );
   const op = gqlQuery("BoardThreads", pulls.map((_, i) => `$id${i}: ID!`).join(", "), parts.join("\n"));
-  const data = await gql<Record<string, { reviewThreads: { pageInfo: { hasNextPage: boolean }; nodes: (RawThread | null)[] } } | null>>(
-    op,
-    Object.fromEntries(pulls.map((p, i) => [`id${i}`, p.id])),
+  const data = await boardRequest(() =>
+    gql<Record<string, { reviewThreads: { pageInfo: { hasNextPage: boolean }; nodes: (RawThread | null)[] } } | null>>(
+      op,
+      Object.fromEntries(pulls.map((p, i) => [`id${i}`, p.id])),
+    ),
   );
   return Object.fromEntries(
     pulls.map((p, i) => {
@@ -272,10 +311,12 @@ async function loadThreads(pulls: ThreadsPull[], updatedAt: Record<string, strin
     }
   });
   await mapLimit(long, 2, async (p) => {
-    const threads = await queryClient.fetchQuery({
-      queryKey: keys.reviewThreads(p.owner, p.repo, p.number),
-      queryFn: ({ signal }) => fetchReviewThreads(p.owner, p.repo, p.number, signal),
-    });
+    const threads = await boardRequest(() =>
+      queryClient.fetchQuery({
+        queryKey: keys.reviewThreads(p.owner, p.repo, p.number),
+        queryFn: ({ signal }) => fetchReviewThreads(p.owner, p.repo, p.number, signal),
+      }),
+    );
     out[p.id] = fromReviewThreads(threads);
   });
   return out;
@@ -285,14 +326,18 @@ async function loadThreads(pulls: ThreadsPull[], updatedAt: Record<string, strin
 async function loadTeams(teams: Map<string, string>): Promise<Record<string, string[] | null>> {
   if (!teams.size) return {};
   const slugs = [...teams.keys()];
-  const { data } = await gqlPartial<{ nodes: ({ id?: string; members?: { nodes: { login: string }[] } } | null)[] }>(TEAM_MEMBERS_QUERY, { ids: [...teams.values()] });
+  const { data } = await boardRequest(() =>
+    gqlPartial<{ nodes: ({ id?: string; members?: { nodes: { login: string }[] } } | null)[] }>(TEAM_MEMBERS_QUERY, { ids: [...teams.values()] }),
+  );
   return Object.fromEntries(slugs.map((slug, i) => [slug, data.nodes[i]?.members?.nodes.map((m) => m.login) ?? null]));
 }
 
 async function fetchIdsPage(search: string, after: string | null) {
-  const { search: s } = await gql<{ search: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ({ id?: string; statusCheckRollup?: { state: string } | null } | null)[] } }>(
-    BOARD_IDS_QUERY,
-    { q: search, first: PAGE, after },
+  const { search: s } = await boardRequest(() =>
+    gql<{ search: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ({ id?: string; statusCheckRollup?: { state: string } | null } | null)[] } }>(
+      BOARD_IDS_QUERY,
+      { q: search, first: PAGE, after },
+    ),
   );
   return {
     items: s.nodes.flatMap((n) => (n?.id ? [{ id: n.id, failing: FAILING_STATES.includes(n.statusCheckRollup?.state ?? "") }] : [])),
@@ -308,46 +353,20 @@ type Nodes = (RawPull | Record<string, never> | null)[];
 
 async function fetchPullBatch(batch: SearchedPull[]): Promise<RawPull[]> {
   const ids = (failing: boolean) => batch.filter((p) => p.failing === failing).map((p) => p.id);
-  const data = await gql<{ pulls: Nodes; failing: Nodes }>(BOARD_PULLS_QUERY, { ids: ids(false), failing: ids(true) });
+  const data = await boardRequest(() => gql<{ pulls: Nodes; failing: Nodes }>(BOARD_PULLS_QUERY, { ids: ids(false), failing: ids(true) }));
   const byId = new Map([...data.pulls, ...data.failing].filter((n): n is RawPull => !!n && "id" in n).map((n) => [n.id, n]));
   return batch.flatMap((p) => byId.get(p.id) ?? []);
 }
 
-/**
- * The PRs in `found`, in order, with their board fields, and their checks when `failing`. On a secondary
- * rate limit, it waits as long as GitHub asks, then loads the rest one request at a time.
- */
+/** The PRs in `found`, in order, with their board fields, and their checks when `failing`. */
 async function fetchPulls(found: SearchedPull[]): Promise<RawPull[]> {
   const batches: SearchedPull[][] = [];
   for (let i = 0; i < found.length; i += PULL_BATCH) batches.push(found.slice(i, i + PULL_BATCH));
-  const out: RawPull[][] = [];
-  let next = 0;
-  let limited = false;
-  let failed = false;
-  const worker = async (lead: boolean) => {
-    while (next < batches.length && !failed && (lead || !limited)) {
-      const i = next++;
-      for (let waits = 0; ; waits++) {
-        try {
-          out[i] = await fetchPullBatch(batches[i]);
-          break;
-        } catch (e) {
-          if (!(e instanceof GitHubError) || e.retryAfterMs === undefined || waits === LIMIT_RETRIES) {
-            failed = true;
-            throw e;
-          }
-          limited = true;
-          await new Promise((resolve) => setTimeout(resolve, e.retryAfterMs));
-        }
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(PULL_CONCURRENCY, batches.length) }, (_, i) => worker(i === 0)));
-  return out.flat();
+  return (await mapLimit(batches, BOARD_CONCURRENCY, fetchPullBatch)).flat();
 }
 
 async function fetchStamp(search: string): Promise<string> {
-  const { search: s } = await gql<{ search: { issueCount: number; nodes: ({ updatedAt?: string } | null)[] } }>(BOARD_STAMP_QUERY, { q: search });
+  const { search: s } = await boardRequest(() => gql<{ search: { issueCount: number; nodes: ({ updatedAt?: string } | null)[] } }>(BOARD_STAMP_QUERY, { q: search }));
   return `${s.issueCount}:${s.nodes[0]?.updatedAt ?? ""}`;
 }
 

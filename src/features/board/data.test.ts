@@ -199,6 +199,94 @@ describe("board loads", () => {
   });
 });
 
+describe("boards loading at once", () => {
+  const REPOS = ["app", "api", "web", "docs"];
+  const loadAll = () => Promise.all(REPOS.map((repo) => queryClient.fetchQuery({ ...boardQuery(OWNER, repo, ""), staleTime: 0 })));
+
+  /** Each repo's board finds 50 PRs with threads, and their threads are all resolved. */
+  beforeEach(() => {
+    serve(Array.from({ length: 50 }, (_, i) => ({ ...node, id: `PR_kwDOAbc${1000 + i}`, number: 1000 + i })));
+    gh.gql("BoardThreads", (vars) => Object.fromEntries(Object.keys(vars).map((_, i) => [`p${i}`, { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } }])));
+  });
+
+  /** Answers every request after `ms`, counting how many are in flight; `respond` may answer one itself. */
+  function track(ms: number, respond?: (body: string) => Response | undefined) {
+    const counts = { inFlight: 0, peak: 0, startedWith: [] as number[] };
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      counts.startedWith.push(counts.inFlight);
+      counts.peak = Math.max(counts.peak, ++counts.inFlight);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        return respond?.(String(init?.body)) ?? (await gh.fetch(input, init));
+      } finally {
+        counts.inFlight--;
+      }
+    });
+    return counts;
+  }
+
+  it("keep at most 3 board requests in flight across every repo", async () => {
+    const requests = track(5);
+
+    await loadAll();
+
+    expect(gh.calls("BoardPulls")).toHaveLength(REPOS.length * 3);
+    expect(requests.peak).toBeGreaterThan(1);
+    expect(requests.peak).toBeLessThanOrEqual(3);
+  });
+
+  it("send board requests one at a time across every repo after one hits a secondary rate limit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      let limitedAt: number | undefined;
+      const requests = track(100, (body) => {
+        if (limitedAt !== undefined || !body.includes("query BoardPulls")) return undefined;
+        limitedAt = requests.startedWith.length;
+        return new Response(JSON.stringify({ message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." }), {
+          status: 403,
+          headers: { "Content-Type": "application/json", "Retry-After": "60" },
+        });
+      });
+
+      const loading = loadAll();
+      await vi.advanceTimersByTimeAsync(120_000);
+      const boards = await loading;
+
+      expect(boards.map((b) => b.items.length)).toEqual(REPOS.map(() => 50));
+      expect(requests.startedWith.slice(limitedAt).every((n) => n === 0)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hold a board that starts during a secondary rate limit's wait until the wait ends", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      let limitedAt: number | undefined;
+      const requests = track(100, (body) => {
+        if (limitedAt !== undefined || !body.includes("query BoardPulls")) return undefined;
+        limitedAt = requests.startedWith.length;
+        return new Response(JSON.stringify({ message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." }), {
+          status: 403,
+          headers: { "Content-Type": "application/json", "Retry-After": "60" },
+        });
+      });
+
+      const first = queryClient.fetchQuery({ ...boardQuery(OWNER, REPOS[0], ""), staleTime: 0 });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(limitedAt).toBeDefined();
+      const second = queryClient.fetchQuery({ ...boardQuery(OWNER, REPOS[1], ""), staleTime: 0 });
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(requests.startedWith).toHaveLength(limitedAt!);
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      expect((await Promise.all([first, second])).map((b) => b.items.length)).toEqual([50, 50]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("board facts", () => {
   const withChecks = (contexts: unknown[], hasNextPage = false) => serve([{ ...node, statusCheckRollup: { state: "FAILURE", contexts: { pageInfo: { hasNextPage }, nodes: contexts } } }]);
 
