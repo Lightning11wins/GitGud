@@ -43,6 +43,7 @@ export const keys = {
   pendingReview: (owner: string, repo: string, number: number) => ["pending-review", owner, repo, number] as const,
   commits: (owner: string, repo: string, number: number) => ["commits", owner, repo, number] as const,
   checks: (owner: string, repo: string, ref: string) => ["checks", owner, repo, ref] as const,
+  signature: (owner: string, repo: string, oid: string) => ["signature", owner, repo, oid] as const,
   labels: (owner: string, repo: string) => ["labels", owner, repo] as const,
   assignable: (owner: string, repo: string) => ["assignable", owner, repo] as const,
   milestones: (owner: string, repo: string) => ["milestones", owner, repo] as const,

@@ -473,6 +473,74 @@ span.pull-branch {
   color: var(--attention);
   border-color: var(--attention-emphasis);
 }
+button.signature-label {
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.signature-label.verified:hover,
+button.signature-label.verified[aria-expanded="true"] {
+  background: var(--success-subtle);
+}
+button.signature-label.unverified:hover,
+button.signature-label.unverified[aria-expanded="true"] {
+  background: var(--attention-subtle);
+}
+.signature-summary {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border-muted);
+}
+.signature-summary .muted {
+  margin-top: 2px;
+}
+.signature-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.signature-summary.verified .signature-icon {
+  color: var(--success);
+}
+.signature-summary.unverified .signature-icon {
+  color: var(--attention);
+}
+.signature-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 12px;
+}
+.signature-facts:empty {
+  display: none;
+}
+.signature-facts dt {
+  color: var(--fg-muted);
+}
+.signature-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+.signature-facts dd.row {
+  gap: 6px;
+}
+.signature-key {
+  overflow-wrap: anywhere;
+}
+.signature-footer {
+  padding: 8px 16px;
+  font-size: 12px;
+  border-top: 1px solid var(--border-muted);
+}
+.signature-loading {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+}
 .commit-body {
   margin: 6px 0 2px;
   padding: 8px;

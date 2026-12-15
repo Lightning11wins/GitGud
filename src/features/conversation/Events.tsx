@@ -60,7 +60,7 @@ import { StateBadge, StateIcon } from "@/components/StateBadge";
 import { TitleText } from "@/components/TitleText";
 import { commitsQueryOptions, type PullCommit } from "@/features/pull/api";
 import { CommitChecksButton, OutcomeIcon, rollupOutcome } from "@/features/pull/checks";
-import { SignatureLabel } from "@/features/pull/CommitsTab";
+import { SignatureLabel } from "@/features/pull/Signature";
 import { BotBadge } from "./BotBadge";
 import { eventGroup } from "./rows";
 import type { CommitItem, EventItem, SubjectRef } from "./types";
@@ -602,7 +602,7 @@ const TimelineCommit = memo(function TimelineCommit({
             </button>
           )}
           <span className="tl-commit-end">
-            <SignatureLabel signature={detail?.signature} />
+            <SignatureLabel signature={detail?.signature} owner={owner} repo={repo} oid={c.oid} />
             <span className="tl-commit-status">
               {outcome && (
                 <CommitChecksButton owner={owner} repo={repo} number={number} oid={c.oid}>

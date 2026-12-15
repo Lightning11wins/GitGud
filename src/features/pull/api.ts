@@ -354,6 +354,46 @@ export interface PullCommit {
   signature?: { isValid: boolean } | null;
 }
 
+/** How GitHub judged a commit's signature, shown when its Verified or Unverified label is clicked. */
+export interface SignatureDetail {
+  /** The commit's committer on GitHub, to tell whether they made the signature. */
+  committer: string | null;
+  signature: {
+    __typename: "GpgSignature" | "SshSignature" | "SmimeSignature" | "UnknownSignature";
+    isValid: boolean;
+    /** GitHub's `GitSignatureState`, like `VALID` or `UNKNOWN_KEY`. */
+    state: string;
+    email: string;
+    signer: Actor | null;
+    verifiedAt: string | null;
+    wasSignedByGitHub: boolean;
+    keyId?: string | null;
+    keyFingerprint?: string | null;
+  } | null;
+}
+
+export const signatureQuery = gqlQuery("CommitSignature", "$owner: String!, $repo: String!, $oid: GitObjectID!", `
+  repository(owner: $owner, name: $repo) { object(oid: $oid) { ... on Commit {
+    committer { user { login } }
+    signature {
+      __typename isValid state email verifiedAt wasSignedByGitHub signer { ${ACTOR_FIELDS} }
+      ... on GpgSignature { keyId }
+      ... on SshSignature { keyFingerprint }
+    }
+  } } }
+`);
+
+export async function fetchSignature(owner: string, repo: string, oid: string): Promise<SignatureDetail> {
+  type Data = { repository: { object: { committer: { user: { login: string } | null } | null; signature: SignatureDetail["signature"] } | null } };
+  const commit = (await gql<Data>(signatureQuery, { owner, repo, oid })).repository.object;
+  if (!commit) throw new Error(`Failed to find commit ${oid} in ${owner}/${repo}`);
+  return { committer: commit.committer?.user?.login ?? null, signature: commit.signature };
+}
+
+export function signatureQueryOptions(owner: string, repo: string, oid: string) {
+  return { queryKey: keys.signature(owner, repo, oid), queryFn: () => fetchSignature(owner, repo, oid) };
+}
+
 export interface PullCommits {
   /** Head oid and rollup state the list was fetched at. */
   stamp: string;

@@ -37,5 +37,8 @@ const run = (name, op, variables) => {
 const vars = { owner, repo, number: Number(number) };
 run("pull+checks", api.pullQuery(true), vars);
 run("pull", api.pullQuery(false), vars);
-run("commits", api.commitsQuery(true), vars);
+const commits = run("commits", api.commitsQuery(true), vars);
+const oid = commits.data?.repository.pullRequest.commits.nodes[0]?.commit.oid;
+if (oid) run("signature", api.signatureQuery, { owner, repo, oid });
+else console.log("signature SKIPPED: no commit to check");
 await server.close();
