@@ -51,15 +51,6 @@ refuse_symlinks() {
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/gitgud/deploy.conf
 dir= base= version=
-if [[ -f $config ]]; then
-  while IFS= read -r line; do
-    case $line in
-      dir=*) dir=${line#dir=} ;;
-      base=*) base=${line#base=} ;;
-      *) fail "$config has an unknown line: $line" ;;
-    esac
-  done <"$config"
-fi
 while (($#)); do
   (($# >= 2)) || usage
   case $1 in
@@ -70,6 +61,15 @@ while (($#)); do
   esac
   shift 2
 done
+if [[ -f $config ]]; then
+  while IFS= read -r line; do
+    case $line in
+      dir=*) if [[ -z $dir ]]; then dir=${line#dir=} && echo "Using --dir $dir saved in $config"; fi ;;
+      base=*) if [[ -z $base ]]; then base=${line#base=} && echo "Using --base $base saved in $config"; fi ;;
+      *) fail "$config has an unknown line: $line" ;;
+    esac
+  done <"$config"
+fi
 [[ -n $dir && -n $base ]] || usage
 dir=$(realpath -ms -- "$dir")
 [[ $dir != *$'\n'* ]] || fail "--dir can't contain a newline (got $dir)"
