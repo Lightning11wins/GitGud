@@ -20,7 +20,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { rateLimits } from "@/api/rateLimit";
 import { auth, onEraseLocalData, signOut } from "@/auth/token";
 import { copyText } from "@/lib/clipboard";
-import { hasBadName, isValidName, repoPath, RESERVED_OWNERS, toGitHubUrl } from "@/lib/githubUrl";
+import { BOARD_PATH, hasBadName, isValidName, repoPath, RESERVED_OWNERS, toGitHubUrl } from "@/lib/githubUrl";
 import { useHotkey } from "@/lib/hotkeys";
 import { settings } from "@/lib/settings";
 import { useStore } from "@/lib/store";
@@ -40,7 +40,7 @@ import { tooltip } from "@/lib/tooltip";
 export function useRepoFromPath(): { owner: string; repo: string } | null {
   const { pathname } = useLocation();
   const [owner, repo] = pathname.split("/").filter(Boolean);
-  if (!owner || !repo || owner === "settings" || !isValidName(owner) || !isValidName(repo)) return null;
+  if (!owner || !repo || owner === "settings" || RESERVED_OWNERS.has(owner.toLowerCase()) || !isValidName(owner) || !isValidName(repo)) return null;
   return { owner, repo };
 }
 
@@ -142,7 +142,8 @@ export function Layout() {
   useHotkey("?", () => setHelp(true));
   useRememberListQuery(repo ? segments : [], search);
   const onFeedback = pathname.toLowerCase() === `/${FEEDBACK_REPO}/issues/new`.toLowerCase();
-  const wide = /\/pull\/\d+\/(files|commits\/[0-9a-f]+)/.test(pathname) || (segments[2] === "pulls" && segments.length === 3 && new URLSearchParams(search).get("view") === "board");
+  const onBoard = pathname.replace(/\/$/, "") === BOARD_PATH;
+  const wide = /\/pull\/\d+\/(files|commits\/[0-9a-f]+)/.test(pathname) || onBoard;
 
   return (
     <>
@@ -176,7 +177,7 @@ export function Layout() {
         <div className="app-header-end">
           <ApiMeter />
           {pathname !== "/" && pathname !== "/settings" && (
-            <GitHubLink url={toGitHubUrl(pathname + search)} />
+            <GitHubLink url={toGitHubUrl(onBoard ? "/pulls" : pathname + search)} />
           )}
           {!onFeedback && (
             <Link

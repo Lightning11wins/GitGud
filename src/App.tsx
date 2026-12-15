@@ -23,6 +23,7 @@ import { Spinner } from "./components/Spinner";
 import { Layout } from "./components/Layout";
 import { NotFound } from "./components/NotFound";
 import { Settings } from "./components/Settings";
+import { BoardPage } from "./features/board/BoardPage";
 import { Dashboard } from "./features/dashboard/Dashboard";
 import { Home } from "./features/dashboard/Home";
 import { IssuePage } from "./features/issue/IssuePage";
@@ -52,6 +53,7 @@ export function App() {
             <Route element={<Layout />}>
               <Route index element={<Home />} />
               <Route path="dashboard" element={<Dashboard />} />
+              <Route path="pulls/board" element={<BoardPage />} />
               <Route path="settings" element={<Settings />} />
               <Route path="settings/organizations" element={<OrganizationsPage />} />
               <Route path=":owner" element={<OwnerPage />} />

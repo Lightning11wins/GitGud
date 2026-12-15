@@ -16,7 +16,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useQuery, type QueryKey } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useParams, useSearchParams } from "react-router";
 import { CheckIcon, CodeIcon, IssueOpenedIcon, GitPullRequestIcon, LockIcon, ProjectIcon, RepoIcon } from "@primer/octicons-react";
 import { gql } from "@/api/client";
 import { gqlQuery } from "@/api/operation";
@@ -24,7 +24,7 @@ import { intentHandlers, registerPathPrefetcher, speculate } from "@/api/prefetc
 import { queryClient } from "@/api/queryClient";
 import { keys } from "@/api/keys";
 import { ErrorBanner } from "@/components/ErrorBanner";
-import { Board, useWaitingOnYou } from "@/features/board/Board";
+import { useWaitingOnYou } from "@/features/board/Board";
 import { Spinner } from "@/components/Spinner";
 import { FilterInput } from "./FilterInput";
 import { DEFAULT_SORT, ListFilters } from "./ListFilters";
@@ -34,27 +34,25 @@ import { baseQuery, buildSearch, getSort, getState, prefetchSearchList, searchGr
 import "./repo.css";
 import { useTitle } from "@/lib/useTitle";
 import { tooltip } from "@/lib/tooltip";
+import { boardPath, RESERVED_OWNERS } from "@/lib/githubUrl";
 
 const DEFAULT_Q = "is:open";
 
 type Kind = "issue" | "pr" | undefined;
-type View = "list" | "board";
 
 interface Tab {
   to: string;
   label: string;
   icon: ReactNode;
-  kind: Kind;
-  view: View;
+  active: boolean;
   /** Its counter: `undefined` while loading, `null` for none. */
   count: number | undefined | null;
   hint?: string;
 }
 
-/** A list page's URL search: the search text and, for pull requests, the view. */
-function pageQuery(q: string, view: View): string {
-  const params = new URLSearchParams({ ...(q !== DEFAULT_Q && { q }), ...(view === "board" && { view }) });
-  return params.size ? `?${params}` : "";
+/** A list page's URL search for the search text `q`. */
+function pageQuery(q: string): string {
+  return q === DEFAULT_Q ? "" : `?${new URLSearchParams({ q })}`;
 }
 
 const COUNTS_QUERY = gqlQuery("RepoCounts", "$owner: String!, $name: String!, $iOpen: String!, $iClosed: String!, $pOpen: String!, $pClosed: String!", `
@@ -124,6 +122,7 @@ function prefetchRepoList(owner: string, repo: string, kind: Kind, q: string) {
 }
 
 registerPathPrefetcher(/^\/([^/]+)\/([^/]+)(?:\/(issues|pulls))?$/, ([, owner, repo, tab], params) => {
+  if (RESERVED_OWNERS.has(owner.toLowerCase())) return;
   // A board costs several times a list page, so it loads only when opened.
   if (tab === "pulls" && params.get("view") === "board") return;
   prefetchRepoList(owner, repo, tab === "issues" ? "issue" : tab === "pulls" ? "pr" : undefined, params.get("q") ?? DEFAULT_Q);
@@ -138,9 +137,20 @@ function stateCount(c: RepoCounts | undefined, kind: Kind, state: StateFilter): 
 
 export function RepoPage({ kind }: { kind?: Kind }) {
   const { owner = "", repo = "" } = useParams();
+  const [params] = useSearchParams();
+  if (kind === "pr" && params.get("view") === "board") {
+    const q = params.get("q") ?? DEFAULT_Q;
+    const waiting = params.getAll("waiting").map((w) => `&waiting=${encodeURIComponent(w)}`);
+    return <Navigate replace to={boardPath([`${owner}/${repo}`], q === DEFAULT_Q ? "" : q) + waiting.join("")} />;
+  }
+  return <RepoLists kind={kind} />;
+}
+
+/** A repo's Issues, Pull requests, or mixed list. */
+function RepoLists({ kind }: { kind: Kind }) {
+  const { owner = "", repo = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? DEFAULT_Q;
-  const view: View = kind === "pr" && params.get("view") === "board" ? "board" : "list";
   const [filterError, setFilterError] = useState<unknown>();
   const setQ = (next: string) => {
     setFilterError(undefined);
@@ -170,7 +180,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
     kind ? { kind, all: listKey(owner, repo, undefined, q).key } : { issues: listKey(owner, repo, "issue", q).key, pulls: listKey(owner, repo, "pr", q).key },
     { family: keys.repoLists(owner, repo), searchOf: listSearch },
   ];
-  const list = useSearchList(listQueryKey, search, standIns, view === "list");
+  const list = useSearchList(listQueryKey, search, standIns);
   const waitingOnYou = useWaitingOnYou(owner, repo, q);
 
   const c = counts.data;
@@ -178,12 +188,12 @@ export function RepoPage({ kind }: { kind?: Kind }) {
   const n = counts.isPlaceholderData ? undefined : c;
   const state = getState(q);
   const sort = getSort(q) ?? DEFAULT_SORT;
-  const tabQuery = pageQuery(q, "list");
+  const tabQuery = pageQuery(q);
   const tabs: Tab[] = [
-    { to: `/${slug}${tabQuery}`, label: "All", icon: null, kind: undefined, view: "list", count: n && n.iOpen + n.pOpen },
-    { to: `/${slug}/issues${tabQuery}`, label: "Issues", icon: <IssueOpenedIcon size={16} />, kind: "issue", view: "list", count: n?.iOpen },
-    { to: `/${slug}/pulls${tabQuery}`, label: "Pull requests", icon: <GitPullRequestIcon size={16} />, kind: "pr", view: "list", count: n?.pOpen },
-    { to: `/${slug}/pulls${pageQuery(q, "board")}`, label: "Board", icon: <ProjectIcon size={16} />, kind: "pr", view: "board", count: waitingOnYou, hint: `Open pull requests by whose turn it is${waitingOnYou === null ? "" : `; ${waitingOnYou.toLocaleString()} waiting on you`}` },
+    { to: `/${slug}${tabQuery}`, label: "All", icon: null, active: kind === undefined, count: n && n.iOpen + n.pOpen },
+    { to: `/${slug}/issues${tabQuery}`, label: "Issues", icon: <IssueOpenedIcon size={16} />, active: kind === "issue", count: n?.iOpen },
+    { to: `/${slug}/pulls${tabQuery}`, label: "Pull requests", icon: <GitPullRequestIcon size={16} />, active: kind === "pr", count: n?.pOpen },
+    { to: boardPath([slug], q === DEFAULT_Q ? "" : q), label: "Board", icon: <ProjectIcon size={16} />, active: false, count: waitingOnYou, hint: `Open pull requests by whose turn it is${waitingOnYou === null ? "" : `; ${waitingOnYou.toLocaleString()} waiting on you`}` },
   ];
 
   return (
@@ -209,7 +219,7 @@ export function RepoPage({ kind }: { kind?: Kind }) {
 
       <nav className="tabs" aria-label="Repository lists">
         {tabs.map((t) => (
-          <Link key={t.label} to={t.to} className={t.kind === kind && t.view === view ? "tab active" : "tab"} {...tooltip(t.hint)}>
+          <Link key={t.label} to={t.to} className={t.active ? "tab active" : "tab"} {...tooltip(t.hint)}>
             {t.icon}
             {t.label}
             {t.count !== null &&
@@ -249,51 +259,47 @@ export function RepoPage({ kind }: { kind?: Kind }) {
       {filterError !== undefined && <ErrorBanner error={filterError} />}
       {counts.error && !c && <ErrorBanner error={counts.error} action={<button className="btn sm" onClick={() => void counts.refetch()}>Retry</button>} />}
 
-      {view === "board" ? (
-        <Board repos={[slug]} q={q} />
-      ) : (
-        <SubjectList
-          search={search}
-          data={list.data}
-          extras={list.extras}
-          isPending={list.isPending}
-          isFetching={list.isFetching}
-          error={list.error}
-          moreError={list.moreError}
-          loadingMore={list.loadingMore}
-          onRetry={() => void list.refetch()}
-          loadMore={() => void list.loadMore()}
-          showUpdated={sort.startsWith("updated")}
-          empty={
-            <>
-              <h3 className="lr-empty-title">No results matched your search</h3>
-              Try a different search query.
-            </>
-          }
-          header={
-            <>
-              {(["open", "closed"] as const).map((s) => (
-                <button
-                  key={s}
-                  className="repo-toggle"
-                  data-selected={state === s}
-                  onClick={() => setQ(setState(q, s))}
-                  {...intentHandlers(() => prefetchRepoList(owner, repo, kind, setState(q, s)))}
-                >
-                  {s === "closed" ? <CheckIcon size={16} /> : kind === "pr" ? <GitPullRequestIcon size={16} /> : <IssueOpenedIcon size={16} />}
-                  {s === "open" ? "Open" : "Closed"}
-                  {stateCount(n, kind, s) !== undefined ? (
-                    <span className="muted">{stateCount(n, kind, s)?.toLocaleString()}</span>
-                  ) : (
-                    counts.isFetching && <Spinner size={12} label="Loading count" />
-                  )}
-                </button>
-              ))}
-            </>
-          }
-          actions={<ListFilters owner={owner} repo={repo} kind={kind} q={q} setQ={setQ} onError={setFilterError} sort={sort} items={list.data?.items} />}
-        />
-      )}
+      <SubjectList
+        search={search}
+        data={list.data}
+        extras={list.extras}
+        isPending={list.isPending}
+        isFetching={list.isFetching}
+        error={list.error}
+        moreError={list.moreError}
+        loadingMore={list.loadingMore}
+        onRetry={() => void list.refetch()}
+        loadMore={() => void list.loadMore()}
+        showUpdated={sort.startsWith("updated")}
+        empty={
+          <>
+            <h3 className="lr-empty-title">No results matched your search</h3>
+            Try a different search query.
+          </>
+        }
+        header={
+          <>
+            {(["open", "closed"] as const).map((s) => (
+              <button
+                key={s}
+                className="repo-toggle"
+                data-selected={state === s}
+                onClick={() => setQ(setState(q, s))}
+                {...intentHandlers(() => prefetchRepoList(owner, repo, kind, setState(q, s)))}
+              >
+                {s === "closed" ? <CheckIcon size={16} /> : kind === "pr" ? <GitPullRequestIcon size={16} /> : <IssueOpenedIcon size={16} />}
+                {s === "open" ? "Open" : "Closed"}
+                {stateCount(n, kind, s) !== undefined ? (
+                  <span className="muted">{stateCount(n, kind, s)?.toLocaleString()}</span>
+                ) : (
+                  counts.isFetching && <Spinner size={12} label="Loading count" />
+                )}
+              </button>
+            ))}
+          </>
+        }
+        actions={<ListFilters owner={owner} repo={repo} kind={kind} q={q} setQ={setQ} onError={setFilterError} sort={sort} items={list.data?.items} />}
+      />
     </div>
   );
 }

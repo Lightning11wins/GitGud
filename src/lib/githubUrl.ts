@@ -39,6 +39,16 @@ export function repoPath(owner: string, repo: string): string {
   return tab === "issues" || tab === "pulls" ? `/${owner}/${repo}/${tab}` : `/${owner}/${repo}`;
 }
 
+/** The pull request board's path. Without `repo` params, it shows the pinned repositories. */
+export const BOARD_PATH = "/pulls/board";
+
+/** Path to the board for `repos` (each `owner/name`), filtered by the user's search text `q`. */
+export function boardPath(repos: string[], q = ""): string {
+  const params = new URLSearchParams(repos.length ? repos.map((r) => ["repo", r]) : [["repo", ""]]);
+  if (q) params.set("q", q);
+  return `${BOARD_PATH}?${params}`;
+}
+
 /** Path to a repo's compare page for `refs`, each a branch name or `owner:branch`, joined by `...`. */
 export function comparePath(owner: string, repo: string, ...refs: string[]): string {
   const encodeRef = (ref: string) => ref.split(":").map((part) => part.split("/").map(encodeURIComponent).join("/")).join(":");

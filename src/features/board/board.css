@@ -27,6 +27,19 @@
   gap: 8px;
   min-height: 28px;
 }
+.board-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.board-menu-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
 .board-toggle {
   gap: 6px;
 }

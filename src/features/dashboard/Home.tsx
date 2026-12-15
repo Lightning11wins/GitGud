@@ -16,14 +16,14 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ArrowRightIcon, ChevronRightIcon, GrabberIcon, LockIcon, PinIcon, PlusIcon, GitPullRequestIcon, RepoForkedIcon, RepoIcon } from "@primer/octicons-react";
+import { ArrowRightIcon, ChevronRightIcon, GrabberIcon, LockIcon, PinIcon, PlusIcon, GitPullRequestIcon, ProjectIcon, RepoForkedIcon, RepoIcon } from "@primer/octicons-react";
 import { mapLimit } from "@/api/client";
 import { queryClient } from "@/api/queryClient";
 import { auth } from "@/auth/token";
 import { Avatar } from "@/components/Avatar";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Spinner } from "@/components/Spinner";
-import { repoPath } from "@/lib/githubUrl";
+import { BOARD_PATH, repoPath } from "@/lib/githubUrl";
 import { useStore } from "@/lib/store";
 import { tooltip } from "@/lib/tooltip";
 import { useTitle } from "@/lib/useTitle";
@@ -207,6 +207,10 @@ export function Home() {
 
       <div className="home-title">
         <h2>Pinned</h2>
+        <Link className="btn sm home-board" to={BOARD_PATH} {...tooltip("Open pull requests in your pinned repositories, by whose turn it is")}>
+          <ProjectIcon size={16} />
+          Board
+        </Link>
         <button
           ref={addRowButton}
           className="btn sm home-add-row"

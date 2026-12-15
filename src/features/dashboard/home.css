@@ -45,10 +45,14 @@ a.home-queue:hover {
 .home-title .counter {
   font-weight: 500;
 }
+.home-board,
 .home-add-row,
 .home-expand-all {
   margin-left: auto;
   font-weight: 500;
+}
+.home-board + .home-add-row {
+  margin-left: 0;
 }
 .btn[aria-disabled="true"] {
   opacity: 0.5;

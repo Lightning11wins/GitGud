@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { EyeIcon, FilterIcon, GitPullRequestIcon, PersonIcon, SortDescIcon, TriangleDownIcon, XIcon } from "@primer/octicons-react";
@@ -450,8 +450,17 @@ function ViewAs({ data, me, viewAs, setViewAs }: { data: BoardView | undefined; 
 
 const SHOW_REVIEWED_TIP = 'When another review is active, the PR shows under "Needs your review", not "Waiting on others"';
 
-/** A Kanban board of the open pull requests in `repos` (each `owner/name`) matching the user's search text `q`, by whose turn each one is. */
-export function Board({ repos, q }: { repos: string[]; q: string }) {
+interface BoardProps {
+  /** Each `owner/name`. */
+  repos: string[];
+  /** The user's search text. */
+  q: string;
+  /** Controls at the start of the toolbar. */
+  filters?: ReactNode;
+}
+
+/** A Kanban board of the open pull requests in `repos` matching `q`, by whose turn each one is. */
+export function Board({ repos, q, filters }: BoardProps) {
   useStore(minuteTick);
   const boards = useBoards(repos, q);
   const data = useBoardView(boards);
@@ -503,6 +512,7 @@ export function Board({ repos, q }: { repos: string[]; q: string }) {
   return (
     <div className="board">
       <div className="board-toolbar">
+        {filters}
         <label className="row board-toggle" {...tooltip(SHOW_REVIEWED_TIP)}>
           <input type="checkbox" checked={prefs.boardShowReviewed} onChange={(e) => updateSettings({ boardShowReviewed: e.target.checked })} />
           Show PRs others are reviewing
@@ -538,7 +548,9 @@ export function Board({ repos, q }: { repos: string[]; q: string }) {
       )}
       <FindCard.Provider value={findCard}>
         <div ref={bodyRef} className="board-cols" style={{ "--board-top": `${top}px`, gridTemplateColumns: grid } as CSSProperties}>
-          {shown
+          {!repos.length ? (
+            <div className="blankslate board-loading">No repositories chosen. Pick some with the Repositories menu, or pin some on the home page.</div>
+          ) : shown
             ? COLUMNS.map((c) => <BoardColumn key={c.id} column={c} cards={shown[c.id]} viewer={as} collapsed={collapse(c)} onToggle={() => toggle(c)} highlight={highlight} showRepo={repos.length > 1} />)
             : !boards.some((b) => b.error) && (
                 <div className="blankslate board-loading">
