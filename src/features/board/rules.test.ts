@@ -53,7 +53,7 @@ const DEPENDENCY_CHECKS = ["dpulls"];
 
 /** `[login, reason]` pairs `f` waits on, as seen by `me`. */
 const waiting = (f: PullFacts, me = carol) => waitsOf(f, me, DEPENDENCY_CHECKS).map((w) => [w.party?.login ?? null, w.reason]);
-const column = (f: PullFacts, viewer: Party, o = opts) => place(f, waitsOf(f, viewer, DEPENDENCY_CHECKS), viewer.login, o)?.column;
+const column = (f: PullFacts, viewer: Party, o = opts) => place(f, waitsOf(f, viewer, DEPENDENCY_CHECKS), viewer.login, o).column;
 
 describe("waitsOf", () => {
   it("waits on only the author of a draft", () => {
@@ -172,7 +172,7 @@ describe("waitsOf", () => {
 describe("place", () => {
   it("follows the lifecycle from user B's view", () => {
     let f = facts({ isDraft: true });
-    expect(column(f, bob)).toBeUndefined();
+    expect(column(f, bob)).toBe("waiting");
     expect(column(f, alice)).toBe("drafts");
 
     // Ready for review; Greptile picks it up.
@@ -212,9 +212,9 @@ describe("place", () => {
 
   it("gives the reasons a PR waits on the viewer, and none in Waiting on others", () => {
     const f = facts({ checks: "FAILURE", conflicting: true, requests: [{ reviewer: bob, requestedAt: "2026-11-02T00:00:00Z" }] });
-    expect(place(f, waitsOf(f, alice, DEPENDENCY_CHECKS), "alice", opts)?.reasons).toEqual(["checks-failing", "conflicts"]);
-    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", opts)?.reasons).toEqual(["review-requested"]);
-    expect(place(f, waitsOf(f, carol, DEPENDENCY_CHECKS), "carol", opts)?.reasons).toEqual([]);
+    expect(place(f, waitsOf(f, alice, DEPENDENCY_CHECKS), "alice", opts).reasons).toEqual(["checks-failing", "conflicts"]);
+    expect(place(f, waitsOf(f, bob, DEPENDENCY_CHECKS), "bob", opts).reasons).toEqual(["review-requested"]);
+    expect(place(f, waitsOf(f, carol, DEPENDENCY_CHECKS), "carol", opts).reasons).toEqual([]);
   });
 
   it("counts a team request as the viewer's when they're on the team", () => {
@@ -236,7 +236,7 @@ describe("place", () => {
       lastCommitAt: "2026-11-03T00:00:00Z",
       latestReviews: [review(bob, "COMMENTED", "2026-11-05T00:00:00Z")],
     });
-    expect(place(f, waitsOf(f, alice, DEPENDENCY_CHECKS), "alice", opts)?.since).toBe("2026-11-03T00:00:00Z");
+    expect(place(f, waitsOf(f, alice, DEPENDENCY_CHECKS), "alice", opts).since).toBe("2026-11-03T00:00:00Z");
   });
 });
 

@@ -57,7 +57,6 @@ export function boardColumns(data: BoardView, me: Party, viewer: string, { showR
     const facts = { ...f, isDraft: item.isDraft ?? f.isDraft };
     const waits = waitsOf(facts, me, dependencyChecks);
     const placement = place(facts, waits, viewer, { showReviewed, teamMembers: data.teams });
-    if (!placement) continue;
     out[placement.column].push({ item, waits, placement });
   }
   for (const cards of Object.values(out)) {

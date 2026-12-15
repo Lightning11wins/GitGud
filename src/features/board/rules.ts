@@ -238,8 +238,8 @@ export interface PlaceOptions {
 /** The viewer's unfinished reviews; an approval they haven't merged counts. */
 const OWN_REVIEW: Reason[] = ["reviewing", "replies", "re-review", "approved"];
 
-/** The column a PR with `waits` goes in on `viewer`'s board, or null when it stays off: other people's drafts aren't ready for anyone else. */
-export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewed, teamMembers }: PlaceOptions): Placement | null {
+/** The column a PR with `waits` goes in on `viewer`'s board. Other people's drafts wait on their authors, under Waiting on others. */
+export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewed, teamMembers }: PlaceOptions): Placement {
   const isViewer = (p: Party | null) => !!p && (p.isTeam ? !!teamMembers[p.login]?.includes(viewer) : p.login === viewer);
   const mine = waits.filter((w) => isViewer(w.party));
   const othersReviewing = waits.flatMap((w) => (w.reason === "reviewing" && w.party && !isViewer(w.party) ? [w.party] : []));
@@ -251,7 +251,7 @@ export function place(f: PullFacts, waits: Wait[], viewer: string, { showReviewe
   });
   const of = (reasons: Reason[]) => mine.filter((w) => reasons.includes(w.reason));
 
-  if (f.isDraft) return f.author?.login === viewer ? at("drafts", waits) : null;
+  if (f.isDraft) return at(f.author?.login === viewer ? "drafts" : "waiting", waits);
   if (f.author?.login === viewer && mine.length) return at("yours", mine);
   if (of(OWN_REVIEW).length) return at("reviewing", of(OWN_REVIEW));
   const requested = of(["review-requested"]);

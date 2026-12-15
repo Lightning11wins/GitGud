@@ -79,12 +79,12 @@ function board(pulls: { item: ListItem; facts: PullFacts }[]): BoardData {
 }
 
 describe("boardColumns", () => {
-  it("puts the viewer's drafts in Your drafts and leaves other people's drafts off", () => {
+  it("puts the viewer's drafts in Your drafts and other people's drafts in Waiting on others", () => {
     const data = board([pull(1, alice, "2026-11-01T00:00:00Z", true), pull(2, alice, "2026-11-05T00:00:00Z"), pull(3, bob, "2026-11-02T00:00:00Z", true)]);
     const cols = boardColumns(data, alice, "alice", { showReviewed: false, sort: "longest", dependencyChecks: [] });
     expect(cols.drafts.map((c) => c.item.number)).toEqual([1]);
     expect(cols.yours.map((c) => c.item.number)).toEqual([2]);
-    expect(Object.values(cols).flat().map((c) => c.item.number)).not.toContain(3);
+    expect(cols.waiting.map((c) => [c.item.number, c.waits.map((w) => [w.party?.login, w.reason])])).toEqual([[3, [["bob", "draft"]]]]);
   });
 
   it("orders cards by how long they've waited, either way", () => {
