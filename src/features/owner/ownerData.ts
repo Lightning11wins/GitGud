@@ -109,6 +109,11 @@ async function loadOwner(login: string): Promise<OwnerData> {
   return { owner: owner!, repos, total, complete: true, fullAt: startedAt };
 }
 
+/** The query that loads `login`'s repositories, for `useOwner` and prefetching. */
+export function ownerQueryOptions(login: string) {
+  return { queryKey: keys.owner(login), queryFn: () => loadOwner(login) };
+}
+
 export function useOwner(login: string) {
-  return useQuery({ queryKey: keys.owner(login), queryFn: () => loadOwner(login) });
+  return useQuery(ownerQueryOptions(login));
 }

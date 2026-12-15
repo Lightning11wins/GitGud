@@ -103,6 +103,15 @@ describe("home page", () => {
     expect(await screen.findByRole("link", { name: /^api/ })).toBeTruthy();
   });
 
+  it("loads every owner's repositories without expanding them", async () => {
+    openApp("/");
+    await waitFor(() => expect(github().calls("OwnerRepos").map((c) => c.vars.login).sort()).toEqual(["acme", VIEWER.login].sort()));
+    const before = github().calls("OwnerRepos").length;
+    fireEvent.click(await ownerToggle("acme"));
+    expect(screen.getByRole("link", { name: /^api/ })).toBeTruthy();
+    expect(github().calls("OwnerRepos")).toHaveLength(before);
+  });
+
   it("sorts repositories by last push or name", async () => {
     openApp("/");
     fireEvent.click(await ownerToggle("acme"));

@@ -17,6 +17,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ChevronRightIcon, GrabberIcon, LockIcon, PinIcon, PlusIcon, GitPullRequestIcon, RepoForkedIcon, RepoIcon } from "@primer/octicons-react";
+import { mapLimit } from "@/api/client";
+import { queryClient } from "@/api/queryClient";
 import { auth } from "@/auth/token";
 import { Avatar } from "@/components/Avatar";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -25,7 +27,7 @@ import { repoPath } from "@/lib/githubUrl";
 import { useStore } from "@/lib/store";
 import { tooltip } from "@/lib/tooltip";
 import { useTitle } from "@/lib/useTitle";
-import { useOwner, type OwnerRepo } from "../owner/ownerData";
+import { ownerQueryOptions, useOwner, type OwnerRepo } from "../owner/ownerData";
 import { QUEUES, useHomeOwners, useHomeWork, usePinStats, type HomeOwner } from "./homeData";
 import { addRow, homePrefs, MAX_PIN_ROWS, PIN_COLUMNS, placePin, removeRow, unpinSlot, updateHomePrefs, type HomePrefs } from "./homePrefs";
 import { usePinDrag, type PinDrag } from "./usePinDrag";
@@ -36,6 +38,8 @@ const INBOX_PATH = "/dashboard";
 /** Repositories per page of an owner's list. */
 const PAGE_SIZE = 500;
 const UNDO_MS = 6000;
+/** Owners whose repositories load at once in the background. */
+const PRELOAD_LIMIT = 2;
 
 type Slots = HomePrefs["slots"];
 type StartDrag = (e: PointerEvent, repo: string, from: number) => void;
@@ -127,6 +131,8 @@ export function Home() {
     if (at >= 0) setSlots(unpinSlot(current, at));
     else if (free >= 0) setSlots(current.with(free, repo));
   }, []);
+
+  usePreloadOwners(owners.data);
 
   const ownerList: (Omit<HomeOwner, "total"> & { total?: number })[] =
     owners.data ?? (viewer ? [{ login: viewer.login, name: viewer.name, avatarUrl: viewer.avatarUrl, isOrg: false }] : []);
@@ -302,6 +308,23 @@ export function Home() {
       </div>
     </div>
   );
+}
+
+/**
+ * Loads every owner's repositories in the background, in order, a few at a time, so sections open
+ * ready. Expanded sections load at once on their own; a loaded or loading owner is skipped.
+ */
+function usePreloadOwners(owners: HomeOwner[] | undefined) {
+  useEffect(() => {
+    if (!owners) return;
+    let stopped = false;
+    void mapLimit(owners, PRELOAD_LIMIT, async (o) => {
+      if (!stopped) await queryClient.prefetchQuery(ownerQueryOptions(o.login));
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [owners]);
 }
 
 function RetryButton({ onClick }: { onClick: () => void }) {
