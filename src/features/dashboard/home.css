@@ -115,6 +115,8 @@ a.home-repo-link:hover {
   min-width: 0;
 }
 .home-tile-name {
+  align-self: flex-start;
+  max-width: 100%;
   font-weight: 600;
   line-height: 20px;
 }
@@ -227,6 +229,9 @@ html.grabbing * {
 }
 .can-drag :is(.home-tile-link, .home-repo-link) {
   cursor: grab;
+}
+.can-drag .home-tile-name {
+  cursor: pointer;
 }
 .can-drag :is(.home-tile-link, .home-repo-link):is(:hover, :focus-visible) > .home-lead > :first-child {
   visibility: hidden;

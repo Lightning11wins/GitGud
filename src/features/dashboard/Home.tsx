@@ -162,7 +162,10 @@ export function Home() {
           to={repoPath(repoOwner(repo), repoName(repo))}
           title={repo}
           draggable={false}
-          onPointerDown={(e) => onPointerDown(e, repo, slot)}
+          onPointerDown={(e) => {
+            // A press on the name only ever opens the repo.
+            if (!(e.target as Element).closest(".home-tile-name")) onPointerDown(e, repo, slot);
+          }}
           onKeyDown={(e) => onTileKey(e, repo, slot)}
         >
           <Lead>
