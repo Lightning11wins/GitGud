@@ -58,7 +58,8 @@
   grid-template-columns: repeat(5, minmax(200px, 1fr));
   grid-template-rows: minmax(0, 1fr);
   gap: 8px;
-  min-height: 0;
+  /* On a short window, the page scrolls before the columns get too short to use. */
+  min-height: 320px;
   overflow-x: auto;
 }
 .board-col {
