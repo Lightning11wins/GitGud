@@ -89,6 +89,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const REASONS: Record<Reason, string> = {
   "review-requested": "Review requested",
   reviewing: "Reviewing",
+  "unsubmitted-review": "Unsubmitted review",
   replies: "Replies to answer",
   "re-review": "Updated since changes requested",
   approved: "Approved, not merged",

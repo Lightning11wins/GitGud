@@ -69,6 +69,7 @@ export type Reason =
   | "draft"
   | "review-requested"
   | "reviewing"
+  | "unsubmitted-review"
   | "threads"
   | "replies"
   | "changes-requested"
@@ -124,7 +125,8 @@ export function dependenciesOf(f: PullFacts, dependencyChecks: string[]): Depend
  * reviewers, anyone reviewing (a 👀 on the description newer than their last review), whoever didn't
  * post last in each unresolved thread, reviewers who requested changes (or the author, until they push
  * or comment), and the author for failing checks or conflicts. When none of those apply, it waits on
- * every approver except bots to merge it, or else on the author.
+ * every approver except bots to merge it, or else on the author. An unsubmitted review by `me` on their
+ * own PR also waits on them, whatever else the PR waits on.
  *
  * A failing dependency check (see `dependenciesOf`) means the PR waits on its dependencies, never on the
  * author for checks. When nothing else blocks it (other failing checks or conflicts), it waits on them
@@ -147,10 +149,12 @@ export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wa
       if (count) found.count = (found.count ?? 0) + count;
     }
   };
+  const unsubmittedAt = me.login === author ? f.pendingReviewAt : null;
+  const withUnsubmitted = (ws: Wait[]): Wait[] => (unsubmittedAt ? [...ws, { party: me, reason: "unsubmitted-review", since: unsubmittedAt }] : ws);
   const lastReviewAt = (login: string) => f.latestReviews.find((r) => r.author.login === login && r.state !== "PENDING")?.submittedAt;
 
   const reviewing = new Map<string, Wait>();
-  if (f.pendingReviewAt) reviewing.set(me.login, { party: me, reason: "reviewing", since: f.pendingReviewAt });
+  if (f.pendingReviewAt && !unsubmittedAt) reviewing.set(me.login, { party: me, reason: "reviewing", since: f.pendingReviewAt });
   for (const r of reviewersOf(f.eyes, f.latestReviews, author)) {
     if (!reviewing.has(r.user.login)) reviewing.set(r.user.login, { party: r.user, reason: "reviewing", since: r.since });
   }
@@ -191,7 +195,7 @@ export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wa
   if (otherChecksFail) add(f.author, "checks-failing", touched);
   if (f.conflicting) add(f.author, "conflicts", touched);
   if (deps) waits.push({ party: null, reason: "dependencies", since: touched, deps });
-  if (waits.length) return waits;
+  if (waits.length) return withUnsubmitted(waits);
 
   const human = (r: FactReview) => r.author.login !== author && !r.author.isBot;
   const approvals = f.opinions.filter((o) => o.state === "APPROVED" && human(o));
@@ -204,7 +208,7 @@ export function waitsOf(f: PullFacts, me: Party, dependencyChecks: string[]): Wa
   } else {
     add(f.author, "author", latest(...f.latestReviews.map((r) => r.submittedAt), f.lastCommitAt) ?? f.createdAt);
   }
-  return waits;
+  return withUnsubmitted(waits);
 }
 
 export type Column = "drafts" | "yours" | "review" | "reviewing" | "waiting";

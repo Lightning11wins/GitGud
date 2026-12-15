@@ -93,6 +93,20 @@ describe("waitsOf", () => {
     expect(waitsOf(f, carol, DEPENDENCY_CHECKS)).toEqual([{ party: carol, reason: "reviewing", since: "2026-11-04T00:00:00Z" }]);
   });
 
+  it("counts the author's unsubmitted review on their own PR as an unsubmitted review, besides its other waits", () => {
+    const requested = facts({ pendingReviewAt: "2026-11-04T00:00:00Z", requests: [{ reviewer: bob, requestedAt: "2026-11-02T00:00:00Z" }] });
+    expect(waiting(requested, alice)).toEqual([
+      ["bob", "review-requested"],
+      ["alice", "unsubmitted-review"],
+    ]);
+    const approved = facts({ pendingReviewAt: "2026-11-04T00:00:00Z", opinions: [review(bob, "APPROVED", "2026-11-03T00:00:00Z")] });
+    expect(waiting(approved, alice)).toEqual([
+      ["bob", "approved"],
+      ["alice", "unsubmitted-review"],
+    ]);
+    expect(column(approved, alice)).toBe("yours");
+  });
+
   it("waits on whoever didn't post last in each unresolved thread", () => {
     const f = facts({
       threads: [
