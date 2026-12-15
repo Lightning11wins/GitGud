@@ -22,12 +22,11 @@ import { createServer } from "vite";
 const [owner = "cli", repo = "cli", number = "12000"] = process.argv.slice(2);
 const server = await createServer({ server: { middlewareMode: true }, logLevel: "error" });
 const api = await server.ssrLoadModule("/src/features/pull/api.ts");
-const run = (name, query, vars) => {
-  const args = ["api", "graphql", "-f", `query=${query}`];
-  for (const [k, v] of Object.entries(vars)) args.push(typeof v === "number" ? "-F" : "-f", `${k}=${v}`);
+const { gqlDocument } = await server.ssrLoadModule("/src/api/operation.ts");
+const run = (name, op, variables) => {
   let out;
   try {
-    out = execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    out = execFileSync("gh", ["api", "graphql", "--input", "-"], { encoding: "utf8", input: JSON.stringify({ query: gqlDocument(op), variables }), stdio: ["pipe", "pipe", "pipe"] });
   } catch (e) {
     out = e.stdout;
   }
