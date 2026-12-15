@@ -494,7 +494,8 @@ function RepoItem({ owner, repo, lists }: { owner: string; repo: OwnerRepo; list
         className="home-pin"
         aria-pressed={pinned}
         aria-disabled={blocked || undefined}
-        {...tooltip(label, "label")}
+        // No tooltip: it would cover the pin button of the repository below while the pointer moves down the list.
+        aria-label={label}
         onClick={() => {
           if (!blocked) lists.togglePin(key);
         }}
